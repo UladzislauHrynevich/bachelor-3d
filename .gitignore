@@ -27,3 +27,7 @@ experiments/*/
 # Рабочие файлы воркера
 worker_data/
 tmp/
+
+# viewer (npm)
+viewer/node_modules/
+viewer/dist/

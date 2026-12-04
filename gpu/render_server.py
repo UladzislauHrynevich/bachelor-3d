@@ -1,0 +1,237 @@
+"""Serverový render 3DGS: klient pošle pózu kamery, server vráti JPEG snímku z gsplat.
+
+Spustenie na Kaggle (GPU T4, Internet On):
+    !pip install -q gsplat==1.5.3
+    !python gpu/render_server.py /kaggle/input/<dataset>/point_cloud.ply --tunnel
+
+Požiadavka:  GET /render?token=..&x=..&y=..&z=..&yaw=..&pitch=..&w=960&h=540&fov=60&q=80
+Odpoveď:     image/jpeg + hlavičky X-Render-Ms, X-Readback-Ms, X-Encode-Ms, X-Server-Ms
+             (rozpad latencie na strane servera; sieť meria klient).
+
+Póza je v rovnakých súradniciach ako klientsky viewer (viewer/src/main.ts):
+scéna zo súboru je otočená o 180° okolo osi X (INRIA/COLMAP má os Y nadol),
+kamera three.js: Euler YXZ (yaw okolo Y, potom pitch okolo X), pozerá sa po −Z.
+gsplat očakáva viewmat svet→kamera v konvencii OpenCV (x doprava, y nadol, z dopredu).
+
+Server je cez tunel verejne dostupný → každá požiadavka musí niesť náhodný token.
+"""
+import argparse
+import io
+import math
+import os
+import re
+import secrets
+import subprocess
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+MAX_W, MAX_H = 1920, 1080
+
+# ---------- čistá geometria (bez torch, testované v tests/test_render_server.py) ----------
+
+FLIP = (1, -1, -1)  # súbor → svet viewera (180° okolo X) a zároveň OpenGL → OpenCV kamera
+
+
+def camera_rotation(yaw_deg, pitch_deg):
+    """R = Ry(yaw) · Rx(pitch) — kamera→svet, ako three.js Euler 'YXZ' bez rollu."""
+    y, p = math.radians(yaw_deg), math.radians(pitch_deg)
+    cy, sy, cp, sp = math.cos(y), math.sin(y), math.cos(p), math.sin(p)
+    return [[cy, sy * sp, sy * cp],
+            [0.0, cp, -sp],
+            [-sy, cy * sp, cy * cp]]
+
+
+def pose_to_viewmat(x, y, z, yaw, pitch):
+    """4×4 svet(súbor)→kamera(OpenCV): x_cam = D · Rᵀ · (F · x_súbor − p), D = F = diag(1, −1, −1)."""
+    r = camera_rotation(yaw, pitch)
+    rt = [[r[j][i] for j in range(3)] for i in range(3)]
+    rot = [[FLIP[i] * rt[i][k] * FLIP[k] for k in range(3)] for i in range(3)]
+    p = (x, y, z)
+    t = [-FLIP[i] * sum(rt[i][k] * p[k] for k in range(3)) for i in range(3)]
+    return [rot[0] + [t[0]], rot[1] + [t[1]], rot[2] + [t[2]], [0.0, 0.0, 0.0, 1.0]]
+
+
+def intrinsics(w, h, fov_deg):
+    """K pre vertikálne zorné pole (ako PerspectiveCamera.fov v three.js)."""
+    f = 0.5 * h / math.tan(math.radians(fov_deg) / 2)
+    return [[f, 0.0, w / 2], [0.0, f, h / 2], [0.0, 0.0, 1.0]]
+
+
+def parse_ply_header(head: bytes):
+    """Vráti (počet, [názvy vlastností], offset dát) pre binary_little_endian PLY s float vlastnosťami."""
+    end = head.find(b"end_header\n")
+    if not head.startswith(b"ply") or end < 0:
+        raise ValueError("nie je PLY")
+    lines = head[:end].decode("ascii").split("\n")
+    if "format binary_little_endian 1.0" not in lines:
+        raise ValueError("podporovaný je iba binary_little_endian")
+    count, props, in_vertex = None, [], False
+    for line in lines:
+        p = line.split()
+        if p[:1] == ["element"]:
+            if in_vertex:
+                raise ValueError("viac elementov nie je podporovaných")
+            in_vertex = p[1] == "vertex"
+            count = int(p[2]) if in_vertex else count
+        elif p[:1] == ["property"] and in_vertex:
+            if p[1] not in ("float", "float32"):
+                raise ValueError(f"vlastnosť {p[2]}: typ {p[1]}, očakáva sa float")
+            props.append(p[2])
+    for need in ("x", "y", "z", "opacity", "scale_0", "rot_0", "f_dc_0"):
+        if need not in props:
+            raise ValueError(f"chýba vlastnosť {need}")
+    return count, props, end + len(b"end_header\n")
+
+
+def parse_query(qs: str):
+    """Validácia vstupu z internetu: konečné čísla a rozumné rozsahy, inak ValueError."""
+    q = {k: v[0] for k, v in parse_qs(qs).items()}
+    def num(k, default=None, lo=-1e6, hi=1e6):
+        v = float(q[k]) if k in q else default
+        if v is None or not math.isfinite(v) or not lo <= v <= hi:
+            raise ValueError(f"parameter {k}")
+        return v
+    return {
+        "token": q.get("token", ""),
+        "x": num("x"), "y": num("y"), "z": num("z"),
+        "yaw": num("yaw", lo=-1e5, hi=1e5), "pitch": num("pitch", lo=-90, hi=90),
+        "w": int(num("w", 960, 16, MAX_W)), "h": int(num("h", 540, 16, MAX_H)),
+        "fov": num("fov", 60, 10, 120), "q": int(num("q", 80, 10, 95)),
+    }
+
+# ---------- GPU časť (torch + gsplat, iba na Kaggle/Colab) ----------
+
+
+def load_gaussians(path, device):
+    import torch
+    with open(path, "rb") as f:
+        data = f.read()
+    n, props, off = parse_ply_header(data[:65536])
+    a = torch.frombuffer(bytearray(data[off:off + n * len(props) * 4]), dtype=torch.float32).view(n, len(props))
+    col = {name: i for i, name in enumerate(props)}
+    pick = lambda names: a[:, [col[k] for k in names]]
+    rest = sorted((k for k in props if k.startswith("f_rest_")), key=lambda k: int(k[7:]))
+    k = 1 + len(rest) // 3  # počet SH koeficientov na kanál
+    sh_degree = int(round(math.sqrt(k))) - 1
+    assert (sh_degree + 1) ** 2 == k, f"neočakávaný počet f_rest: {len(rest)}"
+    dc = pick(["f_dc_0", "f_dc_1", "f_dc_2"]).view(n, 1, 3)
+    # INRIA ukladá f_rest po kanáloch: [N, 3, K-1] → gsplat chce [N, K, 3]
+    sh = torch.cat([dc, pick(rest).view(n, 3, k - 1).transpose(1, 2)], 1) if rest else dc
+    g = {
+        "means": pick(["x", "y", "z"]),
+        "quats": torch.nn.functional.normalize(pick(["rot_0", "rot_1", "rot_2", "rot_3"]), dim=-1),  # wxyz
+        "scales": torch.exp(pick(["scale_0", "scale_1", "scale_2"])),
+        "opacities": torch.sigmoid(a[:, col["opacity"]]),
+        "colors": sh,
+    }
+    return {key: v.contiguous().to(device) for key, v in g.items()}, sh_degree, n
+
+
+class Renderer:
+    def __init__(self, path):
+        import torch
+        self.torch = torch
+        self.g, self.sh_degree, self.n = load_gaussians(path, "cuda")
+        self.lock = threading.Lock()  # jedna GPU → požiadavky sa vykresľujú postupne
+
+    def render(self, req):
+        import torch
+        from gsplat import rasterization
+        from PIL import Image
+        view = torch.tensor(pose_to_viewmat(req["x"], req["y"], req["z"], req["yaw"], req["pitch"]), device="cuda")
+        k = torch.tensor(intrinsics(req["w"], req["h"], req["fov"]), device="cuda")
+        with self.lock:
+            t0 = time.perf_counter()
+            img, _, _ = rasterization(**self.g, viewmats=view[None], Ks=k[None],
+                                      width=req["w"], height=req["h"], sh_degree=self.sh_degree)
+            torch.cuda.synchronize()
+            t1 = time.perf_counter()
+            rgb = (img[0].clamp(0, 1) * 255).to(torch.uint8).cpu().numpy()
+            t2 = time.perf_counter()
+        buf = io.BytesIO()
+        Image.fromarray(rgb).save(buf, "JPEG", quality=req["q"])
+        t3 = time.perf_counter()
+        return buf.getvalue(), {"X-Render-Ms": (t1 - t0) * 1e3, "X-Readback-Ms": (t2 - t1) * 1e3, "X-Encode-Ms": (t3 - t2) * 1e3}
+
+
+def make_handler(renderer, token):
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"  # keep-alive: bez nového TCP/TLS spojenia na každú snímku
+
+        def send(self, code, body, ctype="text/plain", extra=None):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Expose-Headers", "X-Render-Ms, X-Readback-Ms, X-Encode-Ms, X-Server-Ms")
+            for k, v in (extra or {}).items():
+                self.send_header(k, f"{v:.3f}")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            t0 = time.perf_counter()
+            url = urlparse(self.path)
+            if url.path == "/health":
+                return self.send(200, f"ok {renderer.n} gaussians, sh_degree {renderer.sh_degree}\n".encode())
+            if url.path != "/render":
+                return self.send(404, b"not found\n")
+            try:
+                req = parse_query(url.query)
+            except (ValueError, KeyError) as e:
+                return self.send(400, f"bad request: {e}\n".encode())
+            if not secrets.compare_digest(req["token"], token):
+                return self.send(403, b"bad token\n")
+            jpeg, timing = renderer.render(req)
+            timing["X-Server-Ms"] = (time.perf_counter() - t0) * 1e3
+            self.send(200, jpeg, "image/jpeg", timing)
+
+        def log_message(self, *args):
+            pass  # bez logu na každú snímku
+    return Handler
+
+
+def start_tunnel(port):
+    """Cloudflare quick tunnel (bez účtu); vráti verejnú https adresu."""
+    binary = "/kaggle/temp/cloudflared" if os.path.isdir("/kaggle") else "/tmp/cloudflared"
+    if not os.path.exists(binary):
+        subprocess.run(["wget", "-q", "-O", binary,
+                        "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64"], check=True)
+        subprocess.run(["chmod", "+x", binary], check=True)
+    proc = subprocess.Popen([binary, "tunnel", "--no-autoupdate", "--url", f"http://localhost:{port}"],
+                            stderr=subprocess.PIPE, text=True)
+    for line in proc.stderr:
+        m = re.search(r"https://[a-z0-9-]+\.trycloudflare\.com", line)
+        if m:
+            threading.Thread(target=lambda: [None for _ in proc.stderr], daemon=True).start()  # ďalej čítať, aby sa pipe nezaplnila
+            return m.group(0)
+    raise RuntimeError("cloudflared nevrátil adresu tunela")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("ply")
+    ap.add_argument("--port", type=int, default=8000)
+    ap.add_argument("--tunnel", action="store_true", help="zverejniť cez Cloudflare quick tunnel")
+    args = ap.parse_args()
+
+    import torch
+    print("GPU:", torch.cuda.get_device_name(0), "| torch", torch.__version__)
+    t = time.perf_counter()
+    renderer = Renderer(args.ply)
+    print(f"načítané {renderer.n} gaussiánov, sh_degree {renderer.sh_degree}, {time.perf_counter() - t:.1f} s")
+    renderer.render(parse_query("x=0&y=0&z=5&yaw=0&pitch=0&w=64&h=64"))  # zahriatie: prvé volanie kompiluje CUDA jadrá
+    print("zahriatie hotové")
+
+    token = secrets.token_urlsafe(16)
+    server = ThreadingHTTPServer(("0.0.0.0", args.port), make_handler(renderer, token))
+    base = start_tunnel(args.port) if args.tunnel else f"http://localhost:{args.port}"
+    print(f"\nSERVER: {base}\nTOKEN:  {token}\ntest:   {base}/render?token={token}&x=0&y=0&z=5&yaw=0&pitch=0\n", flush=True)
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Splat Editor</title>
+  <style>
+    body { margin: 0; font: 13px system-ui, sans-serif; background: #111; color: #ddd; display: flex; height: 100vh; overflow: hidden; }
+    #panel { width: 270px; padding: 12px; background: #1b1b1b; overflow-y: auto; box-sizing: border-box; }
+    #view { flex: 1; position: relative; }
+    canvas { display: block; }
+    h1 { font-size: 15px; margin: 0 0 10px; }
+    fieldset { border: 1px solid #333; margin: 10px 0; padding: 8px; }
+    fieldset:disabled { opacity: .4; }
+    label { display: grid; grid-template-columns: 40px 1fr; align-items: center; gap: 6px; margin: 3px 0; }
+    input[type=range] { width: 100%; }
+    button { margin: 4px 4px 0 0; padding: 5px 10px; background: #2a5bd7; color: #fff; border: 0; border-radius: 4px; cursor: pointer; }
+    button.secondary { background: #444; }
+    #status { margin-top: 10px; color: #aaa; white-space: pre-line; }
+    #drop { position: absolute; inset: 0; display: grid; place-items: center; color: #666; font-size: 18px; pointer-events: none; }
+    #hud { position: absolute; top: 8px; left: 8px; font: 12px monospace; background: #000a; padding: 3px 6px; pointer-events: none; }
+    input[type=number] { width: 100%; background: #222; color: #ddd; border: 1px solid #444; }
+    small { color: #888; display: block; margin-top: 4px; }
+    .dragover #drop { background: #2a5bd733; color: #fff; }
+  </style>
+</head>
+<body>
+  <div id="panel">
+    <h1>Splat Editor</h1>
+    <input type="file" id="file" accept=".ply,.splat,.spz,.ksplat,.sog" />
+    <fieldset>
+      <legend>Камера</legend>
+      <label>x <input type="number" id="pose-x" step="0.1" /></label>
+      <label>y <input type="number" id="pose-y" step="0.1" /></label>
+      <label>z <input type="number" id="pose-z" step="0.1" /></label>
+      <label>yaw° <input type="number" id="pose-yaw" step="1" /></label>
+      <label>pitch° <input type="number" id="pose-pitch" step="1" /></label>
+      <small>WASD — движение, Q/E — вниз/вверх, Shift — быстрее, мышь с зажатой кнопкой — поворот</small>
+    </fieldset>
+    <fieldset>
+      <legend>Замеры</legend>
+      <button id="rec">Запись</button>
+      <button id="csv" class="secondary" disabled>Скачать CSV</button>
+    </fieldset>
+    <fieldset id="edit" disabled>
+      <legend>Обрезка (только .ply)</legend>
+      <div id="axes"></div>
+      <label>α ≥ <input type="range" id="opacity" min="0" max="1" step="0.01" value="0" /></label>
+      <label><input type="checkbox" id="showBox" checked /> рамка</label>
+      <button id="reset" class="secondary">Сброс</button>
+      <button id="export">Экспорт .ply</button>
+    </fieldset>
+    <div id="status">Перетащи файл в окно или выбери выше.</div>
+  </div>
+  <div id="view"><div id="hud"></div><div id="drop">Перетащи .ply / .splat / .spz сюда</div></div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
