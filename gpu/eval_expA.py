@@ -4,6 +4,8 @@ Použitie:
     python eval_expA.py <input_root> <colmap_sparse_dir_or_-> <out_dir>
 
 - hľadá <input_root>/**/expA_n*_30k/metrics.json a renders/*.png (ľavá polovica = GT, pravá = render)
+- RUNS (premenná prostredia): vzory priečinkov behov oddelené čiarkou, predvolene "expA_n*_30k";
+  napr. RUNS="expB_n*_30k,expA_n112_30k" vyhodnotí sériu B s referenciou 112 snímok
 - LPIPS (AlexNet) sa počíta, ak je dostupný balík lpips; inak sa vynechá a uvedie v summary.json
 - výstupy: summary.csv, per_view.csv, summary.json, fig_metrics_vs_n.png, fig_per_view_heatmap.png,
   fig_trajectory_psnr.png (ak sú pózy), fig_gallery.png
@@ -11,6 +13,7 @@ Použitie:
 import glob
 import json
 import math
+import os
 import re
 import sys
 from pathlib import Path
@@ -66,11 +69,13 @@ def main(input_root, sparse_dir, out_dir):
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     runs = []
-    for mpath in sorted(glob.glob(f"{input_root}/**/expA_n*_30k/metrics.json", recursive=True)):
-        n = int(re.search(r"expA_n(\d+)_30k", mpath).group(1))
-        runs.append((n, Path(mpath)))
+    for pat in os.environ.get("RUNS", "expA_n*_30k").split(","):
+        for mpath in sorted(glob.glob(f"{input_root}/**/{pat.strip()}/metrics.json", recursive=True)):
+            n = int(re.search(r"_n(\d+)_30k", mpath).group(1))
+            if n not in [r[0] for r in runs]:
+                runs.append((n, Path(mpath)))
     runs.sort(key=lambda r: -r[0])
-    assert runs, "nenašli sa žiadne behy expA_n*_30k"
+    assert runs, "nenašli sa žiadne behy " + os.environ.get("RUNS", "expA_n*_30k")
     print("runs:", [n for n, _ in runs], flush=True)
 
     lp, lp_err = get_lpips()
