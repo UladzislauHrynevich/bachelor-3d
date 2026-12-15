@@ -9,11 +9,14 @@ Použitie:
 - undistort=1: snímky a kamery sa najprv narovnajú cez COLMAP (pycolmap.undistort_images) na model PINHOLE;
   ak to zlyhá, tréning pokračuje bez narovnania a metrics.json to uvádza (undistorted=false)
 
+- SPLITS_FILE + SPLIT_KEY (premenné prostredia): trénovacia podmnožina sa vezme zo súboru splits
+  (napr. gpu/splits/south-building.json, kľúč "0.5") namiesto train_count; podmnožiny sú vnorené (séria B)
 - train/test: každý 8. snímok (podľa mena) je testovací a nepoužíva sa pri tréningu
 - výstup: point_cloud.ply (formát 3DGS), metrics.json, renders/*.png (test GT | render)
 """
 import json
 import math
+import os
 import sys
 import time
 from pathlib import Path
@@ -154,7 +157,14 @@ def main(sparse_dir, images_dir, out_dir, steps=7000, downscale=4, do_undistort=
     train = [d for i, d in enumerate(items) if i not in test_idx]
     test = [d for i, d in enumerate(items) if i in test_idx]
     train_all = len(train)
-    if train_count and train_count < len(train):
+    split_file, split_key = os.environ.get("SPLITS_FILE"), os.environ.get("SPLIT_KEY")
+    if split_file and split_key:
+        spl = json.loads(Path(split_file).read_text())
+        assert sorted(spl["test"]) == sorted(d["name"] for d in test), "testovacie pohľady nesedia so splits"
+        keep_names = set(spl["train"][split_key])
+        train = [d for d in train if d["name"] in keep_names]
+        assert len(train) == len(keep_names), "niektoré snímky zo splits chýbajú v rekonštrukcii"
+    elif train_count and train_count < len(train):
         keep = np.unique(np.round(np.linspace(0, len(train) - 1, train_count)).astype(int))
         train = [train[i] for i in keep]
     # inicializácia len z bodov viditeľných aspoň na 2 trénovacích snímkach (bez úniku z testovacích pohľadov)
@@ -257,6 +267,7 @@ def main(sparse_dir, images_dir, out_dir, steps=7000, downscale=4, do_undistort=
     save_ply(out_dir / "point_cloud.ply", params)
     metrics = {
         "seed": SEED, "steps": steps, "downscale": downscale,
+        "split_file": split_file, "split_key": split_key,
         "resolution": [int(items[0]["image"].shape[1]), int(items[0]["image"].shape[0])],
         "camera_model": items[0]["model"], "undistorted": undistorted, "undistort_error": undistort_error,
         "time_undistort_s": round(t_undist, 1), "time_warmup_jit_s": round(t_warmup, 1),
