@@ -8,9 +8,11 @@
 
 Системный `python` без pytest, поэтому запуск только из `.venv`. Видео-тесты требуют `ffmpeg` и `ffprobe` в `PATH`, иначе они пропускаются (`skipif`).
 
+`tests/conftest.py` задаёт `DATABASE_URL=sqlite://`, если переменная не установлена: тесты подменяют БД на SQLite в памяти, поэтому `.env`, PostgreSQL и `psycopg2` для них не нужны. Зависимости — `requirements.txt`.
+
 `pytest.ini` ограничивает сбор папкой `tests/` (иначе pytest пытается импортировать `gpu/smoke_test.py`, которому нужен torch).
 
-Последний прогон: **64 passed** (2026-12-04, после добавления `test_render_server.py`). Ранее: **52 passed** (2026-11-25, после `test_splits.py`). Ранее: **47 passed** (2026-11-25, Python 3.14, fastapi 0.141.1, sqlalchemy 2.0.54, pytest 9.1.1, Arch Linux).
+Последний прогон: **64 passed** (2026-12-15, чистый venv из `requirements.txt`, без `.env`; Python 3.13, fastapi 0.168.1, sqlalchemy 2.0.59). Ранее: **64 passed** (2026-12-04, после добавления `test_render_server.py`). Ранее: **52 passed** (2026-11-25, после `test_splits.py`). Ранее: **47 passed** (2026-11-25, Python 3.14, fastapi 0.141.1, sqlalchemy 2.0.54, pytest 9.1.1, Arch Linux).
 
 ## Как устроено тестовое окружение
 

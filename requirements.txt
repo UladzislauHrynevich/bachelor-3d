@@ -1,0 +1,12 @@
+# Backend (FastAPI + PostgreSQL), worker a testy.
+# Overené: Python 3.13–3.14, testy 64 passed.
+fastapi>=0.141
+uvicorn[standard]>=0.30
+python-multipart>=0.0.9
+sqlalchemy>=2.0.54,<2.1   # 2.1 mení predvolený ovládač postgresql:// na psycopg 3
+alembic>=1.13
+psycopg2-binary>=2.9
+python-dotenv>=1.0
+httpx>=0.27
+pillow>=10.0
+pytest>=8.0

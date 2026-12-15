@@ -1,0 +1,4 @@
+# GPU časť (Colab / Kaggle). PyTorch s CUDA je na platforme predinštalovaný — neinštalovať znova.
+# Overené: PyTorch 2.14.1+cu130, gsplat 1.5.3.
+gsplat==1.5.3
+pycolmap
