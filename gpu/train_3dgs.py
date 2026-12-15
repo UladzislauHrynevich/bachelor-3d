@@ -1,0 +1,284 @@
+"""Minimálny tréning 3D Gaussian Splatting (gsplat) nad rekonštrukciou COLMAP.
+
+Použitie:
+    python train_3dgs.py <sparse_model_dir> <images_dir> <out_dir> [steps] [downscale] [undistort 0/1] [train_count]
+
+- train_count: koľko trénovacích snímok použiť (0 = všetky). Výber je rovnomerný z trénovacej množiny,
+  testovacie snímky (každý 8.) sú vždy rovnaké a pózy sú z plnej rekonštrukcie (variant A)
+
+- undistort=1: snímky a kamery sa najprv narovnajú cez COLMAP (pycolmap.undistort_images) na model PINHOLE;
+  ak to zlyhá, tréning pokračuje bez narovnania a metrics.json to uvádza (undistorted=false)
+
+- train/test: každý 8. snímok (podľa mena) je testovací a nepoužíva sa pri tréningu
+- výstup: point_cloud.ply (formát 3DGS), metrics.json, renders/*.png (test GT | render)
+"""
+import json
+import math
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+import pycolmap
+import torch
+import torch.nn.functional as F
+from PIL import Image
+from gsplat import rasterization
+from gsplat.strategy import DefaultStrategy
+
+SEED = 0
+C0 = 0.28209479177387814
+
+
+def rigid_matrix(img):
+    cfw = img.cam_from_world
+    if callable(cfw):
+        cfw = cfw()
+    m = np.eye(4)
+    m[:3, :4] = cfw.matrix()
+    return m
+
+
+def load_scene(sparse_dir, images_dir, downscale):
+    rec = pycolmap.Reconstruction(str(sparse_dir))
+    items = []
+    for img in rec.images.values():
+        cam = rec.cameras[img.camera_id]
+        K = np.array(cam.calibration_matrix(), dtype=np.float64)
+        K[:2, :] /= downscale
+        pil = Image.open(Path(images_dir) / img.name).convert("RGB")
+        w, h = round(cam.width / downscale), round(cam.height / downscale)
+        pil = pil.resize((w, h), Image.LANCZOS)
+        items.append({
+            "image_id": int(img.image_id),
+            "name": img.name,
+            "viewmat": rigid_matrix(img),
+            "K": K,
+            "image": torch.from_numpy(np.asarray(pil).copy()),  # uint8 HxWx3
+            "model": str(cam.model),
+        })
+    items.sort(key=lambda d: d["name"])
+    pts = list(rec.points3D.values())
+    xyz = np.array([p.xyz for p in pts], dtype=np.float32)
+    rgb = np.array([p.color for p in pts], dtype=np.float32) / 255.0
+    tracks = [[int(e.image_id) for e in p.track.elements] for p in pts]
+    return items, xyz, rgb, tracks
+
+
+def gaussian_window(size=11, sigma=1.5, device="cuda"):
+    g = torch.arange(size, device=device, dtype=torch.float32) - size // 2
+    g = torch.exp(-(g ** 2) / (2 * sigma ** 2))
+    g = g / g.sum()
+    w = (g[:, None] * g[None, :])[None, None]
+    return w.expand(3, 1, size, size).contiguous()
+
+
+def ssim(a, b, window):
+    # a, b: 1x3xHxW v [0,1]
+    c1, c2 = 0.01 ** 2, 0.03 ** 2
+    pad = window.shape[-1] // 2
+    mu_a = F.conv2d(a, window, padding=pad, groups=3)
+    mu_b = F.conv2d(b, window, padding=pad, groups=3)
+    s_aa = F.conv2d(a * a, window, padding=pad, groups=3) - mu_a ** 2
+    s_bb = F.conv2d(b * b, window, padding=pad, groups=3) - mu_b ** 2
+    s_ab = F.conv2d(a * b, window, padding=pad, groups=3) - mu_a * mu_b
+    num = (2 * mu_a * mu_b + c1) * (2 * s_ab + c2)
+    den = (mu_a ** 2 + mu_b ** 2 + c1) * (s_aa + s_bb + c2)
+    return (num / den).mean()
+
+
+def knn_mean_dist(x, k=3, chunk=2048):
+    out = torch.empty(x.shape[0], device=x.device)
+    for i in range(0, x.shape[0], chunk):
+        d = torch.cdist(x[i:i + chunk], x)
+        d, _ = d.topk(k + 1, largest=False)
+        out[i:i + chunk] = d[:, 1:].mean(dim=1)
+    return out
+
+
+def save_ply(path, params):
+    means = params["means"].detach().cpu().numpy()
+    n = means.shape[0]
+    sh0 = params["sh0"].detach().cpu().numpy().reshape(n, 3)
+    shn = params["shN"].detach().transpose(1, 2).cpu().numpy().reshape(n, -1)
+    opac = params["opacities"].detach().cpu().numpy().reshape(n, 1)
+    scales = params["scales"].detach().cpu().numpy()
+    quats = F.normalize(params["quats"].detach(), dim=-1).cpu().numpy()
+    normals = np.zeros_like(means)
+    data = np.concatenate([means, normals, sh0, shn, opac, scales, quats], axis=1).astype(np.float32)
+    names = (["x", "y", "z", "nx", "ny", "nz"] + [f"f_dc_{i}" for i in range(3)]
+             + [f"f_rest_{i}" for i in range(shn.shape[1])] + ["opacity"]
+             + [f"scale_{i}" for i in range(3)] + [f"rot_{i}" for i in range(4)])
+    header = "ply\nformat binary_little_endian 1.0\nelement vertex %d\n" % n
+    header += "".join(f"property float {p}\n" for p in names) + "end_header\n"
+    with open(path, "wb") as f:
+        f.write(header.encode("ascii"))
+        f.write(data.tobytes())
+
+
+def undistort(sparse_dir, images_dir, work_dir):
+    work_dir = Path(work_dir)
+    done = work_dir / "DONE"
+    if not done.exists():  # pri viacerých behoch v jednej relácii narovnať len raz
+        work_dir.mkdir(parents=True, exist_ok=True)
+        pycolmap.undistort_images(str(work_dir), str(sparse_dir), str(images_dir))
+        done.write_text("ok")
+    sparse = work_dir / "sparse"
+    if (sparse / "0").is_dir():
+        sparse = sparse / "0"
+    return sparse, work_dir / "images"
+
+
+def main(sparse_dir, images_dir, out_dir, steps=7000, downscale=4, do_undistort=0, train_count=0):
+    torch.manual_seed(SEED)
+    np.random.seed(SEED)
+    dev = "cuda"
+    out_dir = Path(out_dir)
+    (out_dir / "renders").mkdir(parents=True, exist_ok=True)
+
+    undistorted, undistort_error, t_undist = False, None, 0.0
+    if do_undistort:
+        t0 = time.perf_counter()
+        try:
+            sparse_dir, images_dir = undistort(sparse_dir, images_dir, "/kaggle/temp/undistorted")
+            undistorted = True
+        except Exception as e:  # pokračuj bez narovnania, ale zaznamenaj to
+            undistort_error = repr(e)
+            print("UNDISTORT FAILED, continuing without it:", undistort_error, flush=True)
+        t_undist = time.perf_counter() - t0
+        print(f"undistort: {undistorted} ({t_undist:.1f}s)", flush=True)
+
+    t0 = time.perf_counter()
+    items, xyz, rgb, tracks = load_scene(sparse_dir, images_dir, downscale)
+    test_idx = set(range(0, len(items), 8))
+    train = [d for i, d in enumerate(items) if i not in test_idx]
+    test = [d for i, d in enumerate(items) if i in test_idx]
+    train_all = len(train)
+    if train_count and train_count < len(train):
+        keep = np.unique(np.round(np.linspace(0, len(train) - 1, train_count)).astype(int))
+        train = [train[i] for i in keep]
+    # inicializácia len z bodov viditeľných aspoň na 2 trénovacích snímkach (bez úniku z testovacích pohľadov)
+    train_ids = {d["image_id"] for d in train}
+    mask = np.array([sum(i in train_ids for i in set(t)) >= 2 for t in tracks])
+    points_all = len(xyz)
+    xyz, rgb = xyz[mask], rgb[mask]
+    print(f"init points: {mask.sum()} of {points_all} (seen by >= 2 train images)", flush=True)
+    t_load = time.perf_counter() - t0
+    print(f"images: {len(items)} (train {len(train)}, test {len(test)}), points: {len(xyz)}, "
+          f"res: {items[0]['image'].shape[1]}x{items[0]['image'].shape[0]}, camera: {items[0]['model']}", flush=True)
+
+    for d in items:
+        d["viewmat_t"] = torch.tensor(d["viewmat"], dtype=torch.float32, device=dev)
+        d["K_t"] = torch.tensor(d["K"], dtype=torch.float32, device=dev)
+        d["image"] = d["image"].to(dev)
+
+    centers = np.stack([-d["viewmat"][:3, :3].T @ d["viewmat"][:3, 3] for d in items])
+    scene_scale = float(np.linalg.norm(centers - centers.mean(0), axis=1).max() * 1.1)
+
+    pts = torch.tensor(xyz, device=dev)
+    dist = knn_mean_dist(pts).clamp_min(1e-7)
+    n = pts.shape[0]
+    sh_degree = 3
+    params = torch.nn.ParameterDict({
+        "means": torch.nn.Parameter(pts),
+        "scales": torch.nn.Parameter(torch.log(dist)[:, None].repeat(1, 3)),
+        "quats": torch.nn.Parameter(torch.rand(n, 4, device=dev)),
+        "opacities": torch.nn.Parameter(torch.logit(torch.full((n,), 0.1, device=dev))),
+        "sh0": torch.nn.Parameter(((torch.tensor(rgb, device=dev) - 0.5) / C0)[:, None, :]),
+        "shN": torch.nn.Parameter(torch.zeros(n, (sh_degree + 1) ** 2 - 1, 3, device=dev)),
+    })
+    lrs = {"means": 1.6e-4 * scene_scale, "scales": 5e-3, "quats": 1e-3,
+           "opacities": 5e-2, "sh0": 2.5e-3, "shN": 2.5e-3 / 20}
+    optimizers = {k: torch.optim.Adam([{"params": params[k], "lr": lr, "name": k}], eps=1e-15)
+                  for k, lr in lrs.items()}
+    means_sched = torch.optim.lr_scheduler.ExponentialLR(optimizers["means"], gamma=0.01 ** (1.0 / steps))
+
+    strategy = DefaultStrategy(verbose=False)
+    strategy.check_sanity(params, optimizers)
+    state = strategy.initialize_state(scene_scale=scene_scale)
+    window = gaussian_window(device=dev)
+
+    def render(d, sh_deg):
+        H, W = d["image"].shape[:2]
+        colors, alphas, info = rasterization(
+            means=params["means"], quats=params["quats"], scales=torch.exp(params["scales"]),
+            opacities=torch.sigmoid(params["opacities"]),
+            colors=torch.cat([params["sh0"], params["shN"]], 1),
+            viewmats=d["viewmat_t"][None], Ks=d["K_t"][None], width=W, height=H,
+            sh_degree=sh_deg, packed=False)
+        return colors[0].clamp(0, 1), info
+
+    # zahrievací render: prípadná JIT kompilácia gsplat sa nezapočíta do času tréningu
+    t0 = time.perf_counter()
+    with torch.no_grad():
+        render(train[0], 0)
+    torch.cuda.synchronize()
+    t_warmup = time.perf_counter() - t0
+    print(f"warmup/JIT: {t_warmup:.1f}s", flush=True)
+
+    torch.cuda.reset_peak_memory_stats()
+    torch.cuda.synchronize()
+    t_train0 = time.perf_counter()
+    rng = np.random.default_rng(SEED)
+    for step in range(steps):
+        d = train[rng.integers(len(train))]
+        sh_deg = min(step // 1000, sh_degree)
+        img, info = render(d, sh_deg)
+        gt = d["image"].float() / 255.0
+        strategy.step_pre_backward(params, optimizers, state, step, info)
+        l1 = (img - gt).abs().mean()
+        s = ssim(img.permute(2, 0, 1)[None], gt.permute(2, 0, 1)[None], window)
+        loss = 0.8 * l1 + 0.2 * (1 - s)
+        loss.backward()
+        strategy.step_post_backward(params, optimizers, state, step, info, packed=False)
+        for opt in optimizers.values():
+            opt.step()
+            opt.zero_grad(set_to_none=True)
+        means_sched.step()
+        if step % 500 == 0 or step == steps - 1:
+            print(f"step {step:5d}  loss {loss.item():.4f}  gaussians {params['means'].shape[0]}  "
+                  f"{time.perf_counter() - t_train0:.0f}s", flush=True)
+    torch.cuda.synchronize()
+    t_train = time.perf_counter() - t_train0
+
+    psnrs, ssims, per_view = [], [], []
+    with torch.no_grad():
+        for i, d in enumerate(test):
+            img, _ = render(d, sh_degree)
+            gt = d["image"].float() / 255.0
+            mse = ((img - gt) ** 2).mean().item()
+            psnrs.append(10 * math.log10(1.0 / max(mse, 1e-10)))
+            ssims.append(ssim(img.permute(2, 0, 1)[None], gt.permute(2, 0, 1)[None], window).item())
+            per_view.append({"image": d["name"], "psnr": round(psnrs[-1], 3), "ssim": round(ssims[-1], 4)})
+            print(f"test {d['name']}: PSNR {psnrs[-1]:.2f}  SSIM {ssims[-1]:.4f}", flush=True)
+            pair = torch.cat([gt, img], 1).mul(255).byte().cpu().numpy()
+            Image.fromarray(pair).save(out_dir / "renders" / f"{Path(d['name']).stem}.png")
+
+    save_ply(out_dir / "point_cloud.ply", params)
+    metrics = {
+        "seed": SEED, "steps": steps, "downscale": downscale,
+        "resolution": [int(items[0]["image"].shape[1]), int(items[0]["image"].shape[0])],
+        "camera_model": items[0]["model"], "undistorted": undistorted, "undistort_error": undistort_error,
+        "time_undistort_s": round(t_undist, 1), "time_warmup_jit_s": round(t_warmup, 1),
+        "num_images": len(items), "num_train": len(train), "num_train_available": train_all,
+        "num_test": len(test), "train_images": [d["name"] for d in train],
+        "test_images": [d["name"] for d in test],
+        "psnr_test_median": round(float(np.median(psnrs)), 3),
+        "per_view": per_view,
+        "init_points": int(n), "init_points_total_colmap": int(points_all),
+        "init_filter": ">=2 train-image observations", "final_gaussians": int(params["means"].shape[0]),
+        "scene_scale": scene_scale,
+        "psnr_test": round(float(np.mean(psnrs)), 3), "ssim_test": round(float(np.mean(ssims)), 4),
+        "time_load_s": round(t_load, 1), "time_train_s": round(t_train, 1),
+        "peak_vram_mb": round(torch.cuda.max_memory_allocated() / 2 ** 20, 1),
+        "gpu": torch.cuda.get_device_name(0), "torch": torch.__version__,
+        "pycolmap": pycolmap.__version__,
+    }
+    (out_dir / "metrics.json").write_text(json.dumps(metrics, indent=2))
+    print(json.dumps(metrics, indent=2))
+
+
+if __name__ == "__main__":
+    a = sys.argv
+    main(a[1], a[2], a[3], int(a[4]) if len(a) > 4 else 7000, int(a[5]) if len(a) > 5 else 4,
+         int(a[6]) if len(a) > 6 else 0, int(a[7]) if len(a) > 7 else 0)
