@@ -1,4 +1,6 @@
+import shutil
 from uuid import UUID
+from zipfile import BadZipFile, ZipFile
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
@@ -241,3 +243,59 @@ def download_processing_result(
         media_type="application/zip",
     )
 
+
+
+SCENE_NAME = "point_cloud.ply"
+
+
+@router.get("/processing-jobs/{job_id}/scene.ply")
+def download_processing_scene(
+    job_id: UUID,
+    db: Session = Depends(get_db),
+):
+    """Natrénovaná scéna 3DGS (point_cloud.ply) z result.zip — pre viewer a render server.
+
+    Pri prvej požiadavke sa súbor vybalí vedľa archívu (scene.ply), ďalej sa posiela z disku.
+    """
+    job = db.get(ProcessingJob, job_id)
+
+    if job is None:
+        raise HTTPException(status_code=404, detail="Processing job not found")
+
+    if job.status != "completed":
+        raise HTTPException(status_code=409, detail="Processing job is not completed")
+
+    result_directory = get_project_directory(job.project_id) / "result" / str(job.id)
+    scene_path = result_directory / "scene.ply"
+
+    if not scene_path.is_file():
+        archive_path = result_directory / "result.zip"
+
+        if not archive_path.is_file():
+            raise HTTPException(status_code=404, detail="Result archive not found")
+
+        try:
+            with ZipFile(archive_path) as archive:
+                members = [
+                    name for name in archive.namelist()
+                    if name.rsplit("/", 1)[-1] == SCENE_NAME
+                ]
+                if not members:
+                    raise HTTPException(
+                        status_code=404,
+                        detail=f"{SCENE_NAME} not found in result archive",
+                    )
+                # najplytší výskyt, ak je v archíve viac kópií
+                member = min(members, key=lambda name: name.count("/"))
+                tmp_path = scene_path.with_suffix(".ply.tmp")
+                with archive.open(member) as src, tmp_path.open("wb") as dst:
+                    shutil.copyfileobj(src, dst)
+                tmp_path.replace(scene_path)
+        except BadZipFile:
+            raise HTTPException(status_code=422, detail="Result archive is not a valid ZIP")
+
+    return FileResponse(
+        path=scene_path,
+        filename="scene.ply",
+        media_type="application/octet-stream",
+    )

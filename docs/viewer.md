@@ -199,3 +199,5 @@ Headless Chromium 1248 через playwright-core, **без GPU** (SwiftShader, 
 SH-коэффициенты: `f_dc` + `f_rest` (в INRIA лежат по каналам `[N, 3, K−1]`) → `[N, K, 3]`, степень SH из числа `f_rest`.
 
 **Не проверено:** ни одного запуска на GPU (локально CUDA нет). Модели на Kaggle пока нет: нужно загрузить `.ply` как dataset.
+
+Связка с бэкендом (`?scene=`, `--job`): [integration.md](integration.md).

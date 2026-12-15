@@ -211,12 +211,33 @@ def start_tunnel(port):
     raise RuntimeError("cloudflared nevrátil adresu tunela")
 
 
+def scene_url(backend, job_id):
+    """URL natrénovanej scény úlohy v backende (GET /processing-jobs/{id}/scene.ply)."""
+    return f"{backend.rstrip('/')}/processing-jobs/{job_id}/scene.ply"
+
+
+def download_scene(backend, job_id, out_dir="."):
+    """Stiahne scene.ply dokončenej úlohy z backendu a vráti lokálnu cestu."""
+    from urllib.request import urlretrieve
+    path = os.path.join(out_dir, f"scene_{job_id}.ply")
+    url = scene_url(backend, job_id)
+    print("sťahujem", url)
+    urlretrieve(url, path)
+    return path
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("ply")
+    ap.add_argument("ply", nargs="?", help="lokálny point_cloud.ply (alebo použi --job)")
+    ap.add_argument("--job", help="ID dokončenej úlohy v backende; scéna sa stiahne z /processing-jobs/<id>/scene.ply")
+    ap.add_argument("--backend", default="http://127.0.0.1:8000", help="adresa FastAPI backendu pre --job")
     ap.add_argument("--port", type=int, default=8000)
     ap.add_argument("--tunnel", action="store_true", help="zverejniť cez Cloudflare quick tunnel")
     args = ap.parse_args()
+    if bool(args.ply) == bool(args.job):
+        ap.error("zadaj buď cestu k .ply, alebo --job")
+    if args.job:
+        args.ply = download_scene(args.backend, args.job)
 
     import torch
     print("GPU:", torch.cuda.get_device_name(0), "| torch", torch.__version__)

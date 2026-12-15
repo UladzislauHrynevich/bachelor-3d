@@ -160,7 +160,20 @@ function frame(min: THREE.Vector3, max: THREE.Vector3) {
 
 async function load(file: File) {
   status.textContent = `Читаю ${file.name}…`;
-  const buf = await file.arrayBuffer();
+  await loadBuffer(await file.arrayBuffer(), file.name);
+}
+
+// ?scene=<url> — сцена с бэкенда, напр. http://127.0.0.1:8000/processing-jobs/<job_id>/scene.ply
+async function loadUrl(url: string) {
+  status.textContent = `Скачиваю ${url}…`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText} — ${url}`);
+  const name = new URL(url, location.href).pathname.split("/").pop() || "scene.ply";
+  await loadBuffer(await res.arrayBuffer(), name);
+}
+
+async function loadBuffer(buf: ArrayBuffer, name: string) {
+  const file = { name };
   fileName = file.name;
   $("drop").hidden = true;
   ply = null;
@@ -248,3 +261,6 @@ view.ondrop = (e) => {
   const f = e.dataTransfer?.files[0];
   if (f) load(f).catch((err) => (status.textContent = `Ошибка: ${err.message}`));
 };
+
+const sceneUrl = new URLSearchParams(location.search).get("scene");
+if (sceneUrl) loadUrl(sceneUrl).catch((err) => (status.textContent = `Ошибка: ${err.message}`));
