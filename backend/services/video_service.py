@@ -85,6 +85,19 @@ def read_frames(project_id, video_id) -> list[dict]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def videos_in_progress(project_id) -> list[str]:
+    """IDs of the project's videos whose frames are not extracted yet (status uploaded/extracting)."""
+    videos_directory = get_project_directory(project_id) / "videos"
+    if not videos_directory.is_dir():
+        return []
+    busy = []
+    for path in sorted(videos_directory.glob("*/video.json")):
+        status = json.loads(path.read_text(encoding="utf-8")).get("status")
+        if status in {"uploaded", "extracting"}:
+            busy.append(path.parent.name)
+    return busy
+
+
 def update_video_metadata(project_id, video_id, **fields) -> dict:
     metadata = read_video_metadata(project_id, video_id) or {}
     metadata.update(fields)

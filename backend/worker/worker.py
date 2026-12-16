@@ -1,18 +1,22 @@
-
 from pathlib import Path
-import zipfile
 import json
+import os
+import zipfile
 
 import httpx
 
 
-BACKEND_URL = "http://127.0.0.1:8000"
-WORKSPACE = Path("worker_data")
+# Na Kaggli/Colabe nastav BACKEND_URL na verejnú adresu backendu (napr. tunel).
+BACKEND_URL = os.getenv("BACKEND_URL", "http://127.0.0.1:8000").rstrip("/")
+WORKSPACE = Path(os.getenv("WORKER_WORKSPACE", "worker_data"))
+# Vstupný ZIP so stovkami snímok sa cez tunel sťahuje aj minúty; predvolený timeout httpx je 5 s.
+TRANSFER_TIMEOUT = httpx.Timeout(30.0, read=600.0, write=600.0)
 
 
 def claim_job():
     response = httpx.post(
-        f"{BACKEND_URL}/processing-jobs/claim"
+        f"{BACKEND_URL}/processing-jobs/claim",
+        timeout=30.0,
     )
 
     response.raise_for_status()
@@ -23,13 +27,16 @@ def claim_job():
 
 
 def download_input(project_id: str, destination: Path):
-    response = httpx.get(
-        f"{BACKEND_URL}/projects/{project_id}/input"
-    )
-
-    response.raise_for_status()
-
-    destination.write_bytes(response.content)
+    # streamovanie na disk: celý ZIP sa nedrží v pamäti
+    with httpx.stream(
+        "GET",
+        f"{BACKEND_URL}/projects/{project_id}/input",
+        timeout=TRANSFER_TIMEOUT,
+    ) as response:
+        response.raise_for_status()
+        with destination.open("wb") as file:
+            for chunk in response.iter_bytes():
+                file.write(chunk)
 
 
 def extract_input(archive: Path, destination: Path):
@@ -53,7 +60,7 @@ def upload_result(job_id: str, archive_path: Path):
                     "application/zip"
                 )
             },
-            timeout=120.0
+            timeout=TRANSFER_TIMEOUT
         )
 
     response.raise_for_status()

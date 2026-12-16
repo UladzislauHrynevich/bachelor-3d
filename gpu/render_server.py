@@ -234,7 +234,7 @@ def main():
     ap.add_argument("ply", nargs="?", help="lokálny point_cloud.ply (alebo použi --job)")
     ap.add_argument("--job", help="ID dokončenej úlohy v backende; scéna sa stiahne z /processing-jobs/<id>/scene.ply")
     ap.add_argument("--backend", default="http://127.0.0.1:8000", help="adresa FastAPI backendu pre --job")
-    ap.add_argument("--port", type=int, default=8000)
+    ap.add_argument("--port", type=int, default=8765, help="predvolene 8765, aby nekolidoval s backendom na 8000")
     ap.add_argument("--tunnel", action="store_true", help="zverejniť cez Cloudflare quick tunnel")
     args = ap.parse_args()
     if bool(args.ply) == bool(args.job):

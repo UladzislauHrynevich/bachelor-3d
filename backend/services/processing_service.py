@@ -1,4 +1,5 @@
-from uuid import UUID 
+from uuid import UUID
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 from datetime import datetime, timezone
 from pathlib import Path
@@ -37,27 +38,39 @@ def get_next_pending_job(db: Session) -> ProcessingJob | None:
     )
 
 def claim_next_pending_job(db: Session) -> ProcessingJob | None:
-    job = (
-        db.query(ProcessingJob)
-        .filter(ProcessingJob.status == "pending")
-        .order_by(ProcessingJob.created_at.asc())
-        .first()
-    )
+    """Atomicky prevezme najstaršiu čakajúcu úlohu.
 
-    if job is None:
-        return None
+    Stav sa mení podmieneným UPDATE ... WHERE status = 'pending'. Ak dvaja workeri
+    (napr. Kaggle a Colab) siahnu po tej istej úlohe naraz, uspeje len jeden;
+    druhý skúsi ďalšiu čakajúcu úlohu.
+    """
+    while True:
+        job = (
+            db.query(ProcessingJob)
+            .filter(ProcessingJob.status == "pending")
+            .order_by(ProcessingJob.created_at.asc())
+            .first()
+        )
 
-    job.status = "processing"
-    job.started_at = datetime.now(timezone.utc)
+        if job is None:
+            return None
 
-    try:
-        db.commit()
-        db.refresh(job)
-    except Exception:
-        db.rollback()
-        raise
+        try:
+            claimed = db.execute(
+                update(ProcessingJob)
+                .where(ProcessingJob.id == job.id, ProcessingJob.status == "pending")
+                .values(status="processing", started_at=datetime.now(timezone.utc))
+            ).rowcount
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
 
-    return job
+        if claimed == 1:
+            db.refresh(job)
+            return job
+        db.expire(job)  # niekto iný bol rýchlejší, skús ďalšiu
+
 
 def complete_processing_job(
     db: Session,
@@ -67,6 +80,10 @@ def complete_processing_job(
 
     if job is None:
         return None
+    if job.status != "processing":
+        raise ValueError(
+            "Only processing job can be marked as completed"
+        )
 
     job.status = "completed"
     job.finished_at = datetime.now(timezone.utc)
@@ -119,6 +136,9 @@ def retry_processing_job(
             "Only failed jobs can be retried"
         )
 
+    # výsledok neúspešného pokusu by zablokoval upload nového ("Result already uploaded")
+    shutil.rmtree(_result_directory(job), ignore_errors=True)
+
     job.status = "pending"
     job.started_at = None
     job.finished_at = None
@@ -150,8 +170,7 @@ def save_processing_result(
             "Only processing jobs can upload results"
         )
 
-    project_directory = get_project_directory(job.project_id)
-    result_directory = project_directory / "result" / str(job.id)
+    result_directory = _result_directory(job)
 
     result_directory.mkdir(parents=True, exist_ok=True)
 
@@ -168,3 +187,7 @@ def save_processing_result(
         raise
 
     return archive_path
+
+
+def _result_directory(job: ProcessingJob) -> Path:
+    return get_project_directory(job.project_id) / "result" / str(job.id)

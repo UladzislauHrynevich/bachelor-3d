@@ -3,7 +3,9 @@ import shutil
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+import tempfile
+
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
@@ -68,6 +70,7 @@ def upload_images(
 @router.get("/projects/{project_id}/input")
 def download_project_input(
     project_id: UUID,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db)
 ):
     project = get_project(db, project_id)
@@ -86,10 +89,13 @@ def download_project_input(
             detail="Project input directory not found"
         )
 
-    archive_base = Path("/tmp") / f"{project_id}_input"
+    # vlastný dočasný priečinok pre každú požiadavku: súbežné stiahnutia si archív neprepíšu,
+    # a po odoslaní sa zmaže (predtým zostával v /tmp natrvalo)
+    tmp_directory = Path(tempfile.mkdtemp(prefix=f"{project_id}_input_"))
+    background_tasks.add_task(shutil.rmtree, tmp_directory, ignore_errors=True)
 
     zip_path = shutil.make_archive(
-        str(archive_base),
+        str(tmp_directory / "input"),
         "zip",
         input_directory
     )

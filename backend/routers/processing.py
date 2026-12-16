@@ -1,5 +1,5 @@
 import shutil
-from uuid import UUID
+from uuid import UUID, uuid4
 from zipfile import BadZipFile, ZipFile
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
@@ -10,6 +10,7 @@ from backend.database.database import get_db
 from backend.database.models import ProcessingJob
 from backend.project_manager import get_project_directory
 from backend.services.project_service import get_project
+from backend.services import video_service
 from backend.services.processing_service import (
     create_processing_job,
     claim_next_pending_job,
@@ -38,6 +39,14 @@ def process_project(
         raise HTTPException(
             status_code=400,
             detail="Project has no images"
+        )
+
+    # snímky z videa pribúdajú v pozadí; úloha spustená počas extrakcie by dostala neúplný vstup
+    busy = video_service.videos_in_progress(project_id)
+    if busy:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Frame extraction still running for video(s): {', '.join(busy)}"
         )
 
     job = create_processing_job(
@@ -80,7 +89,13 @@ def complete_job(
     job_id: UUID,
     db: Session = Depends(get_db)
 ):
-    job = complete_processing_job(db, job_id)
+    try:
+        job = complete_processing_job(db, job_id)
+    except ValueError as e:
+        raise HTTPException(
+            status_code=409,
+            detail=str(e)
+        )
 
     if job is None:
         raise HTTPException(
@@ -287,7 +302,7 @@ def download_processing_scene(
                     )
                 # najplytší výskyt, ak je v archíve viac kópií
                 member = min(members, key=lambda name: name.count("/"))
-                tmp_path = scene_path.with_suffix(".ply.tmp")
+                tmp_path = scene_path.with_name(f".scene.{uuid4().hex}.ply.tmp")  # dve súbežné požiadavky si neprepíšu súbor
                 with archive.open(member) as src, tmp_path.open("wb") as dst:
                     shutil.copyfileobj(src, dst)
                 tmp_path.replace(scene_path)

@@ -143,7 +143,9 @@ def main(sparse_dir, images_dir, out_dir, steps=7000, downscale=4, do_undistort=
     if do_undistort:
         t0 = time.perf_counter()
         try:
-            sparse_dir, images_dir = undistort(sparse_dir, images_dir, "/kaggle/temp/undistorted")
+            # mimo Kaggle neexistuje /kaggle/temp → narovnanie by zlyhalo a tréning by išiel bez neho
+            work = os.environ.get("UNDISTORT_DIR") or ("/kaggle/temp/undistorted" if os.path.isdir("/kaggle") else "/tmp/undistorted")
+            sparse_dir, images_dir = undistort(sparse_dir, images_dir, work)
             undistorted = True
         except Exception as e:  # pokračuj bez narovnania, ale zaznamenaj to
             undistort_error = repr(e)
