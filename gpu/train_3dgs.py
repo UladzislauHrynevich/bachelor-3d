@@ -29,7 +29,7 @@ from PIL import Image
 from gsplat import rasterization
 from gsplat.strategy import DefaultStrategy
 
-SEED = 0
+SEED = int(os.environ.get("SEED", "0"))
 C0 = 0.28209479177387814
 
 
