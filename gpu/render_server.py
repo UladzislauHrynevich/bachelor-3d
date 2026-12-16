@@ -159,6 +159,9 @@ class Renderer:
 def make_handler(renderer, token):
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"  # keep-alive: bez nového TCP/TLS spojenia na každú snímku
+        # TCP_NODELAY: hlavičky a telo idú v dvoch zápisoch; s Nagleho algoritmom a oneskoreným ACK klienta
+        # pri keep-alive čaká každá odpoveď ~40 ms navyše (namerané vo vieweri na localhoste: sieť 47 ms → pozri docs/viewer.md)
+        disable_nagle_algorithm = True
 
         def send(self, code, body, ctype="text/plain", extra=None):
             self.send_response(code)
