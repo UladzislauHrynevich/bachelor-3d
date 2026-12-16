@@ -11,6 +11,8 @@ BACKEND_URL = os.getenv("BACKEND_URL", "http://127.0.0.1:8000").rstrip("/")
 WORKSPACE = Path(os.getenv("WORKER_WORKSPACE", "worker_data"))
 # Vstupný ZIP so stovkami snímok sa cez tunel sťahuje aj minúty; predvolený timeout httpx je 5 s.
 TRANSFER_TIMEOUT = httpx.Timeout(30.0, read=600.0, write=600.0)
+# "test" = len metadata.json (bez GPU, na skúšku celej cesty), "3dgs" = COLMAP + tréning (pipeline.py)
+PIPELINE = os.getenv("WORKER_PIPELINE", "test")
 # Rovnaký token ako WORKER_TOKEN na backende (ak je tam nastavený).
 HEADERS = {"Authorization": f"Bearer {os.environ['WORKER_TOKEN']}"} if os.getenv("WORKER_TOKEN") else {}
 
@@ -97,12 +99,15 @@ def process_next_job():
 
         print("Input downloaded and extracted")
 
-        result_archive = create_test_result(
-            input_directory,
-            job_directory,
-        )
+        if PIPELINE == "3dgs":
+            from backend.worker.pipeline import run_pipeline
+            result_archive = run_pipeline(input_directory, job_directory)
+        elif PIPELINE == "test":
+            result_archive = create_test_result(input_directory, job_directory)
+        else:
+            raise ValueError(f"Unknown WORKER_PIPELINE: {PIPELINE}")
 
-        print(f"Test result created: {result_archive}")
+        print(f"Result created ({PIPELINE}): {result_archive}")
 
         upload_response = upload_result(job_id, result_archive)
         print(f"Result uploaded: {upload_response}")
