@@ -41,6 +41,8 @@ def api(engine, tmp_path, monkeypatch):
         with Session(engine) as session:
             yield session
 
+    import backend.project_manager as project_manager
+    monkeypatch.setattr(project_manager, "PROJECTS_DIR", tmp_path)  # POST /projects creates folders here, not in storage/
     project_dir = lambda project_id: tmp_path / str(project_id)
     for module in (processing_router, projects_router, processing_service, video_service):
         monkeypatch.setattr(module, "get_project_directory", project_dir)
@@ -154,3 +156,53 @@ def test_input_zip_is_temporary(engine, api, tmp_path):
     assert response.status_code == 200
     assert ZipFile(BytesIO(response.content)).namelist() == ["a.jpg"]
     assert glob.glob(f"{tempfile.gettempdir()}/{project_id}_input_*") == []  # removed after sending
+
+
+# ---- after review, part 2: worker token, abandoned jobs, no absolute paths ----
+
+def test_worker_endpoints_require_token_when_configured(engine, api, monkeypatch):
+    monkeypatch.setenv("WORKER_TOKEN", "s3cret")
+    assert api.post("/processing-jobs/claim").status_code == 401
+    assert api.post("/processing-jobs/claim", headers={"Authorization": "Bearer wrong"}).status_code == 401
+    ok = api.post("/processing-jobs/claim", headers={"Authorization": "Bearer s3cret"})
+    assert ok.status_code == 200 and ok.json() == {"job": None}
+    project_id = new_project(engine)
+    assert api.get(f"/projects/{project_id}/input").status_code == 401
+    # user-facing endpoints stay open (local UI has no token)
+    assert api.post("/projects").status_code == 200
+
+
+def test_worker_endpoints_open_without_token(api, monkeypatch):
+    monkeypatch.delenv("WORKER_TOKEN", raising=False)
+    assert api.post("/processing-jobs/claim").status_code == 200
+
+
+def test_abandoned_job_is_requeued_and_claimed_again(engine, monkeypatch, tmp_path):
+    from datetime import datetime, timedelta, timezone
+    from backend.services.processing_service import requeue_stale_jobs
+
+    monkeypatch.setattr(processing_service, "get_project_directory", lambda pid: tmp_path / str(pid))
+    monkeypatch.setenv("JOB_STALE_HOURS", "12")
+    project_id = new_project(engine)
+    with Session(engine) as db:
+        job = create_processing_job(db, project_id)
+        claim_next_pending_job(db)
+        (tmp_path / str(project_id) / "result" / str(job.id)).mkdir(parents=True)
+        now = datetime.now(timezone.utc)
+        assert requeue_stale_jobs(db, now + timedelta(hours=11)) == []  # still within the session limit
+        assert requeue_stale_jobs(db, now + timedelta(hours=13)) == [job.id]
+        db.refresh(job)
+        assert job.status == "pending" and job.started_at is None
+        assert not (tmp_path / str(project_id) / "result" / str(job.id)).exists()
+        assert claim_next_pending_job(db).id == job.id
+
+
+def test_image_upload_does_not_expose_server_paths(engine, api):
+    from PIL import Image
+    project_id = api.post("/projects").json()["project_id"]
+    buf = BytesIO()
+    Image.new("RGB", (4, 4)).save(buf, "PNG")
+    response = api.post(f"/projects/{project_id}/images", files=[("images", ("a.png", buf.getvalue(), "image/png"))])
+    assert response.status_code == 200
+    item = response.json()["images"][0]
+    assert "storage_path" not in item and "/" not in item["storage_name"]

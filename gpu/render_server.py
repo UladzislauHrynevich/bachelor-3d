@@ -188,7 +188,10 @@ def make_handler(renderer, token):
                 return self.send(400, f"bad request: {e}\n".encode())
             if not secrets.compare_digest(req["token"], token):
                 return self.send(403, b"bad token\n")
-            jpeg, timing = renderer.render(req)
+            try:
+                jpeg, timing = renderer.render(req)
+            except Exception as e:  # napr. nedostatok pamäte GPU pri veľkom rozlíšení: odpoveď 500 namiesto zhodeného spojenia
+                return self.send(500, f"render failed: {type(e).__name__}: {e}\n".encode())
             timing["X-Server-Ms"] = (time.perf_counter() - t0) * 1e3
             self.send(200, jpeg, "image/jpeg", timing)
 

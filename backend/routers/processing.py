@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from backend.database.database import get_db
+from backend.security import require_worker_token
 from backend.database.models import ProcessingJob
 from backend.project_manager import get_project_directory
 from backend.services.project_service import get_project
@@ -63,7 +64,7 @@ def process_project(
     }
 
 
-@router.post("/processing-jobs/claim")
+@router.post("/processing-jobs/claim", dependencies=[Depends(require_worker_token)])
 def claim_processing_job(
     db: Session = Depends(get_db)
 ):
@@ -84,7 +85,7 @@ def claim_processing_job(
     }
 
 
-@router.post("/processing-jobs/{job_id}/complete")
+@router.post("/processing-jobs/{job_id}/complete", dependencies=[Depends(require_worker_token)])
 def complete_job(
     job_id: UUID,
     db: Session = Depends(get_db)
@@ -111,7 +112,7 @@ def complete_job(
     }
 
 
-@router.post("/processing-jobs/{job_id}/fail")
+@router.post("/processing-jobs/{job_id}/fail", dependencies=[Depends(require_worker_token)])
 def fail_job(
     job_id: UUID,
     db: Session = Depends(get_db)
@@ -165,7 +166,7 @@ def retry_job(
     }
 
 
-@router.post("/processing-jobs/{job_id}/result")
+@router.post("/processing-jobs/{job_id}/result", dependencies=[Depends(require_worker_token)])
 def upload_processing_result(
     job_id: UUID,
     archive: UploadFile = File(...),

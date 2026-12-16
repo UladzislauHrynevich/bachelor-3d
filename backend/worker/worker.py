@@ -11,11 +11,14 @@ BACKEND_URL = os.getenv("BACKEND_URL", "http://127.0.0.1:8000").rstrip("/")
 WORKSPACE = Path(os.getenv("WORKER_WORKSPACE", "worker_data"))
 # Vstupný ZIP so stovkami snímok sa cez tunel sťahuje aj minúty; predvolený timeout httpx je 5 s.
 TRANSFER_TIMEOUT = httpx.Timeout(30.0, read=600.0, write=600.0)
+# Rovnaký token ako WORKER_TOKEN na backende (ak je tam nastavený).
+HEADERS = {"Authorization": f"Bearer {os.environ['WORKER_TOKEN']}"} if os.getenv("WORKER_TOKEN") else {}
 
 
 def claim_job():
     response = httpx.post(
         f"{BACKEND_URL}/processing-jobs/claim",
+        headers=HEADERS,
         timeout=30.0,
     )
 
@@ -31,6 +34,7 @@ def download_input(project_id: str, destination: Path):
     with httpx.stream(
         "GET",
         f"{BACKEND_URL}/projects/{project_id}/input",
+        headers=HEADERS,
         timeout=TRANSFER_TIMEOUT,
     ) as response:
         response.raise_for_status()
@@ -60,6 +64,7 @@ def upload_result(job_id: str, archive_path: Path):
                     "application/zip"
                 )
             },
+            headers=HEADERS,
             timeout=TRANSFER_TIMEOUT
         )
 
@@ -156,6 +161,7 @@ def update_job_status(job_id: str, status: str):
 
     response = httpx.post(
         f"{BACKEND_URL}/processing-jobs/{job_id}/{status}",
+        headers=HEADERS,
         timeout=30.0,
     )
     response.raise_for_status()

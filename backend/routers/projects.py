@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from backend.database.database import get_db
+from backend.security import require_worker_token
 from backend.project_manager import get_project_directory, validate_image
 from backend.services.project_service import create_project, get_project
 from backend.services.image_service import create_image
@@ -59,7 +60,7 @@ def upload_images(
             {
                 "id": str(image.id),
                 "original_name": image.original_name,
-                "storage_path": image.storage_path,
+                "storage_name": Path(image.storage_path).name,
                 "size_bytes": image.size_bytes
             }
             for image in saved_images
@@ -67,7 +68,7 @@ def upload_images(
     }
 
 
-@router.get("/projects/{project_id}/input")
+@router.get("/projects/{project_id}/input", dependencies=[Depends(require_worker_token)])
 def download_project_input(
     project_id: UUID,
     background_tasks: BackgroundTasks,

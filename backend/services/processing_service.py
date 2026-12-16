@@ -1,7 +1,8 @@
 from uuid import UUID
 from sqlalchemy import update
 from sqlalchemy.orm import Session
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+import os
 from pathlib import Path
 import shutil
 from fastapi import UploadFile
@@ -37,13 +38,50 @@ def get_next_pending_job(db: Session) -> ProcessingJob | None:
         .first()
     )
 
+def stale_after() -> timedelta:
+    """Po akom čase sa úloha v stave processing považuje za opustenú (relácia Kaggle/Colab skončila)."""
+    return timedelta(hours=float(os.getenv("JOB_STALE_HOURS", "12")))
+
+
+def _as_utc(value: datetime) -> datetime:
+    # SQLite vracia naivné časy, PostgreSQL s časovou zónou; ukladáme vždy v UTC
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def requeue_stale_jobs(db: Session, now: datetime | None = None) -> list[UUID]:
+    """Úlohy, ktoré sú v stave processing dlhšie než stale_after(), vráti do frontu (pending).
+
+    Bezplatné GPU relácie sa končia po 9–12 h bez varovania; bez toho by úloha zostala
+    v processing navždy. Zmena je podmienená tým istým started_at, aby sa neprepísala
+    úloha, ktorú medzitým niekto dokončil alebo znovu prevzal.
+    """
+    now = now or datetime.now(timezone.utc)
+    limit = stale_after()
+    requeued = []
+    for job in db.query(ProcessingJob).filter(ProcessingJob.status == "processing").all():
+        if job.started_at is None or now - _as_utc(job.started_at) < limit:
+            continue
+        changed = db.execute(
+            update(ProcessingJob)
+            .where(ProcessingJob.id == job.id, ProcessingJob.status == "processing",
+                   ProcessingJob.started_at == job.started_at)
+            .values(status="pending", started_at=None, finished_at=None)
+        ).rowcount
+        db.commit()
+        if changed == 1:
+            shutil.rmtree(_result_directory(job), ignore_errors=True)
+            requeued.append(job.id)
+    return requeued
+
+
 def claim_next_pending_job(db: Session) -> ProcessingJob | None:
-    """Atomicky prevezme najstaršiu čakajúcu úlohu.
+    """Atomicky prevezme najstaršiu čakajúcu úlohu (predtým vráti do frontu opustené úlohy).
 
     Stav sa mení podmieneným UPDATE ... WHERE status = 'pending'. Ak dvaja workeri
     (napr. Kaggle a Colab) siahnu po tej istej úlohe naraz, uspeje len jeden;
     druhý skúsi ďalšiu čakajúcu úlohu.
     """
+    requeue_stale_jobs(db)
     while True:
         job = (
             db.query(ProcessingJob)
