@@ -51,5 +51,30 @@ python gpu/render_server.py --job <job_id> --backend http://<бэкенд>:8000 
 - pytest: эндпоинт `scene.ply` (распаковка, кэш, 404/409), CORS, скачивание сцены сервером
   рендера с локального HTTP-сервера.
 - viewer: `tsc --noEmit`, `npm test`.
-- **Не проверено:** загрузка `?scene=` в настоящем браузере и рендер на GPU после `--job`.
-- Вьюер пока не умеет режим серверного рендера (запросы к `/render`) — это следующий шаг.
+- **Не проверено:** рендер на GPU после `--job`.
+- Серверный режим во вьюере (`?render=`) есть с 16.12 — см. [viewer.md](viewer.md).
+
+## Воркер на Kaggle/Colab (16.12.2026)
+
+```bash
+# на машине с бэкендом
+WORKER_TOKEN=<случайная строка> uvicorn backend.main:app      # эндпоинты воркера требуют токен
+cloudflared tunnel --url http://localhost:8000                 # публичный адрес бэкенда
+
+# в ноутбуке Kaggle (GPU, Internet on), из корня репозитория
+pip install gsplat==1.5.3 pycolmap==4.2.1 httpx
+BACKEND_URL=https://<туннель>.trycloudflare.com WORKER_TOKEN=<та же строка> \
+WORKER_PIPELINE=3dgs python -m backend.worker.worker
+```
+
+| Переменная | Где | Смысл |
+| --- | --- | --- |
+| `WORKER_TOKEN` | бэкенд и воркер | если задана, `claim`, `result`, `complete`, `fail` и `GET /projects/{id}/input` требуют `Authorization: Bearer <токен>`; без неё всё открыто (локально, тесты) |
+| `JOB_STALE_HOURS` | бэкенд | задача в `processing` дольше этого (по умолчанию 12 ч — лимит сессии Kaggle) при следующем `claim` возвращается в очередь, старый результат стирается |
+| `BACKEND_URL`, `WORKER_WORKSPACE` | воркер | адрес бэкенда, рабочая папка |
+| `WORKER_PIPELINE` | воркер | `test` (по умолчанию) — только `metadata.json`; `3dgs` — `backend/worker/pipeline.py`: `gpu/colmap_reference.py` → самая большая модель → `gpu/train_3dgs.py` |
+| `TRAIN_STEPS`, `TRAIN_DOWNSCALE` | воркер | 30000 и 4 — как в экспериментах |
+
+`result.zip` при `3dgs`: `point_cloud.ply`, `metrics.json`, `renders/*.png`, `colmap_run.json`, `logs/colmap.log`, `logs/train.log`.
+
+Проверено: полный путь с `WORKER_PIPELINE=test` и токеном (бэкенд на SQLite, worker через HTTP: 401 без токена, claim → input.zip → result → completed). Конвейер `3dgs` проверен тестами с подменой обоих GPU-шагов (`tests/test_worker_pipeline.py`); **на настоящем GPU ещё не запускался.**
