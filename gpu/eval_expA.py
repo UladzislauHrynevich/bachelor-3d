@@ -72,8 +72,9 @@ def main(input_root, sparse_dir, out_dir):
     for pat in os.environ.get("RUNS", "expA_n*_30k").split(","):
         for mpath in sorted(glob.glob(f"{input_root}/**/{pat.strip()}/metrics.json", recursive=True)):
             n = int(re.search(r"_n(\d+)_30k", mpath).group(1))
-            if n not in [r[0] for r in runs]:
-                runs.append((n, Path(mpath)))
+            clash = [str(p.parent) for m, p in runs if m == n]
+            assert not clash, f"N={n} je vo viacerých behoch ({clash[0]}, {Path(mpath).parent}); vyhodnoť série zvlášť"
+            runs.append((n, Path(mpath)))
     runs.sort(key=lambda r: -r[0])
     assert runs, "nenašli sa žiadne behy " + os.environ.get("RUNS", "expA_n*_30k")
     print("runs:", [n for n, _ in runs], flush=True)
