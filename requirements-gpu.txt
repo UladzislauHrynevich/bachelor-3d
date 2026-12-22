@@ -1,4 +1,5 @@
 # GPU časť (Colab / Kaggle). PyTorch s CUDA je na platforme predinštalovaný — neinštalovať znova.
-# Overené: PyTorch 2.14.1+cu130, gsplat 1.5.3.
+# Experimenty A–D: Kaggle T4, PyTorch 2.11.0+cu130, gsplat 1.5.3, pycolmap 4.2.1.
+# gsplat 1.5.3 nevykonáva reset nepriehľadnosti; rieši to gpu/train_3dgs.py (OPACITY_RESET).
 gsplat==1.5.3
-pycolmap
+pycolmap==4.2.1
