@@ -504,7 +504,9 @@ downscale 4, undistorted PINHOLE images.
 | C | 112 / 100 / 75 / 50 | nested uniform subsets (`gpu/splits/south-building-uniform.json`, `run_expC.sh`); 112 = full pool, shared with A | done |
 | C seeds | 100 / 75 / 50 | repeats of C with seed 0 / 1 / 2 (`run_expSeeds.sh`, summary `eval_seeds.py`); 112 has only seed 0 | done |
 | D | 50 | densification settings of `DefaultStrategy` (env `STRATEGY`); runs made on Kaggle, the run script is not in the repository yet | done |
-| E | 112 / 100 / 75 / 50 | as C with working opacity reset (`OPACITY_RESET=1`), two GPUs in parallel (`run_expE.sh`) | seed 0 done; seeds 1 / 2 planned |
+| E | 112 / 100 / 75 / 50 | as C with working opacity reset (`OPACITY_RESET=1`), two GPUs in parallel (`run_expE.sh`), seeds 0 / 1 / 2 | done |
+| F | 50 | how the images are chosen: grouped / random (uniform = E), `splits_expF.py`, `run_expFG.sh` | running |
+| G | 50 | compensation with opacity reset: `grow_grad2d` 0.0004; 15 000 steps (`run_expFG.sh`) | running |
 
 Series A–D ran without opacity reset (see section 15).
 
@@ -629,8 +631,9 @@ Analysis → Conclusions
 [x] Rendering server (gsplat, JPEG frames over HTTP), covered by tests;
     not yet run on a real GPU
 [x] Viewer: browser rendering and server mode, latency recording
-[x] Experiment series A, B, C, C seeds, D
-[~] Series E (working opacity reset): seed 0 done, seeds 1 / 2 planned
+[x] Experiment series A, B, C, C seeds, D, E (38 models; PSNR per view in
+    docs/data/psnr_per_view.csv)
+[~] Series F (image selection) and G (compensation), 12 runs
 
 [ ] Experiment and Metric tables (results are in metrics.json files)
 [ ] Worker 3dgs pipeline run end-to-end on a real GPU
