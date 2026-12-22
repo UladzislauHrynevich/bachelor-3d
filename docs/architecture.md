@@ -453,8 +453,7 @@ Raw logs are stored as files:
 ```text
 logs/
 ├── colmap.log
-├── gaussian.log
-└── evaluation.log
+└── train.log
 ```
 
 Structured metrics are stored per experiment (`metrics.json` in the
@@ -503,9 +502,9 @@ downscale 4, undistorted PINHOLE images.
 | A | 112 / 100 / 75 / 50 | number of images; subsets by `np.linspace`, not nested (`docs/expA.md`) | done |
 | B | 101 / 79 / 57 / 35 | nested subsets 0.9 / 0.7 / 0.5 / 0.3 (`gpu/splits/south-building.json`, `run_expB.sh`) | done |
 | C | 112 / 100 / 75 / 50 | nested uniform subsets (`gpu/splits/south-building-uniform.json`, `run_expC.sh`); 112 = full pool, shared with A | done |
-| C seeds | as C | repeats of C with seed 0 / 1 / 2 (`run_expSeeds.sh`, summary `eval_seeds.py`) | done |
-| D | 50 | densification settings of `DefaultStrategy` (env `STRATEGY`) | done |
-| E | 112 / 100 / 75 / 50 | as C with working opacity reset (`OPACITY_RESET=1`), seeds 0 / 1 / 2, two GPUs in parallel (`run_expE.sh`) | running |
+| C seeds | 100 / 75 / 50 | repeats of C with seed 0 / 1 / 2 (`run_expSeeds.sh`, summary `eval_seeds.py`); 112 has only seed 0 | done |
+| D | 50 | densification settings of `DefaultStrategy` (env `STRATEGY`); runs made on Kaggle, the run script is not in the repository yet | done |
+| E | 112 / 100 / 75 / 50 | as C with working opacity reset (`OPACITY_RESET=1`), two GPUs in parallel (`run_expE.sh`) | seed 0 done; seeds 1 / 2 planned |
 
 Series A–D ran without opacity reset (see section 15).
 
@@ -558,8 +557,7 @@ Rules for methodological correctness:
 - Two GPUs on Kaggle ("T4 x2") do not provide combined memory to one
   process; series E runs two independent trainings, one per GPU.
 - `gsplat 1.5.3` (pip). CUDA rasterization and backward pass are
-  confirmed by the smoke test (`gpu/smoke_test.py`) and by the training
-  runs of 30 000 steps in all series.
+  confirmed by the training runs of 30 000 steps on Kaggle T4.
 - gsplat 1.5.3 never performs the opacity reset of `DefaultStrategy`
   (wrong condition `== 0 & step > 0`). `gpu/train_3dgs.py` performs it
   itself every `reset_every` steps (`OPACITY_RESET=1`, default);
@@ -625,16 +623,18 @@ Analysis → Conclusions
 [x] Worker: test pipeline and 3dgs pipeline (COLMAP → 3DGS → result.zip)
 [x] Automated tests (pytest; viewer self-tests), see docs/testing.md
 [x] COLMAP reference reconstruction of South Building (pycolmap 4.2.1)
-[x] gsplat rasterization + backward on CUDA (smoke test, Colab T4)
+[x] gsplat rasterization + backward on CUDA (30 000-step runs, Kaggle T4)
 [x] 3DGS training and evaluation (PSNR, SSIM, LPIPS, time, peak VRAM)
 [x] Fixed test views and training subsets (uniform, nested)
-[x] Rendering server (gsplat, JPEG frames over HTTP)
+[x] Rendering server (gsplat, JPEG frames over HTTP), covered by tests;
+    not yet run on a real GPU
 [x] Viewer: browser rendering and server mode, latency recording
 [x] Experiment series A, B, C, C seeds, D
-[~] Series E (working opacity reset) — running
+[~] Series E (working opacity reset): seed 0 done, seeds 1 / 2 planned
 
 [ ] Experiment and Metric tables (results are in metrics.json files)
 [ ] Worker 3dgs pipeline run end-to-end on a real GPU
+[ ] Rendering server run on a real GPU, latency measurement
 [ ] Second scene
 [ ] User testing
 [ ] Analysis and thesis text
@@ -650,7 +650,8 @@ Phase 3  Video upload, frame extraction, subsets          (done)
 Phase 4  Evaluation pipeline and metrics                  (done)
 Phase 5  Baseline and degradation curve (series A–C)      (done)
 Phase 6  Settings at reduced image count (D, E)           (in progress)
-Phase 7  Rendering server + client viewer                 (done; user testing open)
+Phase 7  Rendering server + client viewer                 (implemented; GPU run,
+                                                           latency and user testing open)
 Phase 8  Analysis and thesis text
 ```
 
