@@ -3,191 +3,211 @@
 ## 1. Project Overview
 
 The project implements an interactive Novel View Synthesis (NVS) system
-for telepresence.
+for telepresence based on 3D Gaussian Splatting (3DGS).
 
-The system receives a set of photographs of a real environment,
-reconstructs a scene using 3D Gaussian Splatting (3DGS), and allows
-a user to interactively explore the reconstructed environment from
-novel virtual viewpoints through a web interface.
+The system receives photographs or a video of a real environment,
+estimates camera poses with COLMAP, trains a 3DGS scene representation
+on a GPU worker and lets the user explore the reconstructed scene from
+novel virtual viewpoints. Rendering of novel views is performed on a
+separate rendering server; the client only sends the camera pose and
+receives rendered frames.
 
-Computationally expensive reconstruction tasks are separated from the
-main application server and may be executed on an external GPU worker.
+Computationally expensive tasks (pose estimation, 3DGS training,
+evaluation, rendering) are separated from the main application server.
 
-The system also collects processing logs, configuration parameters,
-performance metrics and reconstruction results. These data will be used
-for the experimental evaluation of the system.
+The system also records processing logs, configuration parameters,
+performance metrics and reconstruction results. These data are used for
+the experimental part of the thesis.
 
 
-## 2. Main Goal
+## 2. Main Goal and Research Question
 
-The main goal is to design and implement an interactive web-based
-Novel View Synthesis system based on 3D Gaussian Splatting and evaluate
-the trade-off between:
+The main goal is to design and implement an NVS system based on 3DGS and
+use it as an experimental platform to answer the research question:
 
-- visual quality,
-- inference/rendering performance,
-- resource requirements,
-- interaction latency,
-- user-perceived interactivity.
+> Can the same reconstruction quality be achieved with fewer input
+> images if the training configuration is adjusted?
 
-The analysis of input image quality itself is outside the primary
-research scope of this project.
+Example: with N input images the baseline configuration reaches quality
+X. The question is whether quality X can be reached with, for example,
+0.7N images, and which training settings are required for that.
+
+The thesis therefore studies the influence of two factors on the final
+result:
+
+- the number of input images,
+- the 3DGS training settings (and the frame selection method).
+
+The result is evaluated in terms of:
+
+- visual quality on held-out test views (PSNR, SSIM, LPIPS),
+- computational cost (training time, peak GPU memory),
+- success of camera registration (number of registered cameras).
+
+A negative result (quality X cannot be reached with fewer images) is
+also a valid outcome and will be documented.
 
 
 ## 3. Project Scope
-
-The project consists of two main parts:
 
 ### 3.1 Engineering Part
 
 Development of an end-to-end system for:
 
 1. creating reconstruction projects,
-2. uploading images,
-3. storing project metadata,
-4. starting reconstruction jobs,
-5. executing computationally expensive processing on a GPU worker,
-6. collecting logs and metrics,
-7. storing reconstruction results,
-8. displaying reconstructed scenes in a web viewer,
-9. controlling a virtual camera interactively.
-
+2. uploading images or an MP4 video,
+3. extracting a configurable number of frames from video,
+4. storing project metadata and files,
+5. starting processing jobs,
+6. executing COLMAP and 3DGS training on a GPU worker,
+7. collecting logs, configuration and metrics,
+8. storing reconstruction results,
+9. rendering novel views on a rendering server,
+10. controlling a virtual camera interactively from the client.
 
 ### 3.2 Experimental Part
 
-The implemented system will be used as an experimental platform for
-evaluating 3D Gaussian Splatting in an interactive NVS/telepresence
-scenario.
+The implemented system is used to run reproducible experiments that
+compare:
 
-The primary research focus is the relationship between:
+- the baseline (N images, default settings),
+- reduced image counts (0.9N, 0.8N, 0.7N, 0.6N, 0.5N) with default
+  settings,
+- reduced image counts with adjusted training settings.
 
-- reconstruction quality,
-- inference/rendering performance,
-- representation size and resource requirements,
-- interaction latency and responsiveness.
-
-The exact 3DGS parameters and optimization methods used in the
-experiments will be selected after the processing implementation and
-literature review are completed.
+See section 13 for the experimental design.
 
 
 ## 4. High-Level Architecture
 
 ```text
-                         USER
-                          │
-                          ▼
-                 ┌─────────────────┐
-                 │  WEB FRONTEND   │
-                 │                 │
-                 │ Upload          │
-                 │ Project status  │
-                 │ Results         │
-                 │ 3D Viewer       │
-                 └────────┬────────┘
-                          │
-                       HTTP/API
-                          │
-                          ▼
-                 ┌─────────────────┐
-                 │     FASTAPI     │
-                 │     BACKEND     │
-                 └────────┬────────┘
-                          │
-          ┌───────────────┼────────────────┐
-          │               │                │
-          ▼               ▼                ▼
-    ┌────────────┐  ┌────────────┐  ┌────────────┐
-    │ PostgreSQL │  │  Storage   │  │ Job/       │
-    │            │  │            │  │ Processing │
-    │ metadata   │  │ files      │  │ Manager    │
-    └────────────┘  └────────────┘  └─────┬──────┘
-                                           │
-                                      processing job
-                                           │
-                                           ▼
-                                  ┌──────────────────┐
-                                  │ EXTERNAL GPU     │
-                                  │ WORKER           │
-                                  │                  │
-                                  │ Input processing │
-                                  │ COLMAP           │
-                                  │ 3DGS             │
-                                  │ Evaluation       │
-                                  └────────┬─────────┘
-                                           │
-                                  result / metrics /
-                                        logs
-                                           │
-                                           ▼
-                                       BACKEND
-                                           │
-                                           ▼
-                                      WEB VIEWER
-                                           │
-                                           ▼
-                                    VIRTUAL CAMERA
-                                           │
-                                           ▼
-                                      NOVEL VIEWS
-````
+                          USER
+                           │
+                           ▼
+                 ┌───────────────────┐
+                 │      CLIENT       │
+                 │                   │
+                 │ Swagger UI        │
+                 │ Upload / status   │
+                 │ Viewer (camera    │
+                 │ control, frames)  │
+                 └─────────┬─────────┘
+                           │ HTTP/API
+                           ▼
+                 ┌───────────────────┐
+                 │  FASTAPI BACKEND  │
+                 └─────────┬─────────┘
+                           │
+        ┌──────────────────┼──────────────────┐
+        ▼                  ▼                  ▼
+  ┌────────────┐    ┌────────────┐    ┌──────────────┐
+  │ PostgreSQL │    │  Storage   │    │ Job queue    │
+  │ metadata   │    │  files     │    │ (DB-based)   │
+  └────────────┘    └────────────┘    └──────┬───────┘
+                                             │ claim (pull)
+                                             ▼
+                                   ┌──────────────────┐
+                                   │ GPU WORKER       │
+                                   │ (Colab / Kaggle) │
+                                   │                  │
+                                   │ FFmpeg frames    │
+                                   │ COLMAP poses     │
+                                   │ 3DGS (gsplat)    │
+                                   │ Evaluation       │
+                                   └────────┬─────────┘
+                                            │ result archive,
+                                            │ metrics, logs
+                                            ▼
+                                         BACKEND
+                                            │
+                                            ▼
+                                   ┌──────────────────┐
+                                   │ RENDERING SERVER │
+                                   │ trained scene    │
+                                   │ camera pose →    │
+                                   │ rendered frame   │
+                                   └────────┬─────────┘
+                                            │ frames
+                                            ▼
+                                          CLIENT
+```
+
+The GPU worker pulls jobs from the backend. Because of this, the GPU
+environment (Google Colab, Kaggle, a university server) can be changed
+without changing the backend.
+
 
 ## 5. Main Components
 
-### 5.1 Web Frontend
-
-The frontend is the user-facing part of the system.
+### 5.1 Client
 
 Responsibilities:
 
 * create projects,
-* upload input images,
-* display processing status,
-* display errors,
-* display experiment/results information,
-* load reconstructed scenes,
-* provide interactive virtual camera controls.
+* upload images or video,
+* display processing status and errors,
+* display experiment results,
+* send virtual camera poses to the rendering server,
+* display the rendered frames.
 
-The frontend should not perform reconstruction management or directly
+The client does not render the 3DGS scene itself and does not
 communicate with GPU workers.
 
-### 5.2 FastAPI Backend
+During early development, Swagger UI is used as the client.
 
-The backend acts as the central control layer of the system.
+### 5.2 FastAPI Backend
 
 Responsibilities:
 
 * expose the HTTP API,
 * validate requests,
-* manage projects,
-* manage uploaded images,
+* manage projects, images and videos,
 * manage processing jobs,
 * communicate with the persistence layer,
-* coordinate processing,
-* collect processing results,
-* provide reconstruction metadata to the frontend.
+* receive and store processing results,
+* provide metadata and results to the client and the rendering server.
 
-The backend should not contain implementation-specific COLMAP or 3DGS
-logic directly inside API endpoints.
+The backend does not contain COLMAP, 3DGS or rendering logic.
+
+### 5.3 GPU Worker
+
+Responsibilities:
+
+* claim queued jobs,
+* download input data (ZIP),
+* extract frames from video (FFmpeg),
+* build training subsets,
+* estimate camera poses (COLMAP),
+* train 3DGS (gsplat),
+* evaluate on held-out test views,
+* upload the result archive and report completion or failure.
+
+### 5.4 Rendering Server
+
+Responsibilities:
+
+* load a trained 3DGS scene,
+* receive a camera pose from the client,
+* render the corresponding novel view,
+* return the frame to the client.
+
+The exact transport (single frames vs. stream) and hardware are TBD.
+
 
 ## 6. Backend Layering
-
-The backend follows a layered structure.
 
 ```text
 HTTP Request
      │
      ▼
 ┌──────────────┐
-│ API Endpoint │
+│ API (router) │
 └──────┬───────┘
-       │
        ▼
 ┌──────────────┐
 │   Service    │
 │    Layer     │
 └──────┬───────┘
-       │
        ├─────────────────┐
        ▼                 ▼
 ┌──────────────┐   ┌──────────────┐
@@ -196,58 +216,18 @@ HTTP Request
 └──────────────┘   └──────────────┘
 ```
 
-### API Layer
+* **API layer** — request parsing, dependency injection, HTTP status
+  codes, response serialization.
+* **Service layer** — business operations (create project, register
+  image, create job, update job state, register result). A service may
+  coordinate PostgreSQL and file storage and rolls back both on failure.
+* **Persistence layer** — PostgreSQL via SQLAlchemy, migrations via
+  Alembic.
+* **Storage layer** (`project_manager`) — large files: images, frames,
+  COLMAP output, 3DGS models, evaluation output, logs.
 
-Responsible for HTTP-specific behavior:
-
-* request parsing,
-* dependency injection,
-* HTTP status codes,
-* response serialization.
-
-### Service Layer
-
-Responsible for application/business operations.
-
-Examples:
-
-* create a project,
-* register an uploaded image,
-* start a processing job,
-* update job state,
-* register processing results.
-
-A service operation may coordinate multiple resources such as
-PostgreSQL and filesystem storage.
-
-### Persistence Layer
-
-Responsible for persistent metadata stored in PostgreSQL.
-
-SQLAlchemy is used as the ORM.
-
-Alembic is used for database schema migrations.
-
-### Storage Layer
-
-Responsible for large files and processing artifacts.
-
-Examples:
-
-* uploaded photographs,
-* COLMAP files,
-* 3DGS models,
-* evaluation outputs,
-* raw processing logs.
-
-Large binary processing artifacts are not intended to be stored
-directly in PostgreSQL.
 
 ## 7. Data Model
-
-The exact database schema will evolve during development.
-
-The main conceptual entities are:
 
 ```text
 Project
@@ -263,25 +243,19 @@ Project
 
 ### 7.1 Project
 
-Represents one reconstructed real-world scene.
-
-Possible attributes:
+One reconstructed real-world scene.
 
 ```text
-id
+id (UUID)
 status
 created_at
 updated_at
 ```
 
-The project UUID is the primary identifier connecting the API,
-database records and project storage.
+### 7.2 Image (`images`)
 
-### 7.2 Image
-
-Represents metadata about an uploaded input image.
-
-Possible attributes:
+Metadata of an uploaded image or an extracted video frame. The file
+itself is stored in project storage.
 
 ```text
 id
@@ -292,15 +266,9 @@ size_bytes
 created_at
 ```
 
-The image itself is stored in filesystem/object storage.
-
-The database stores only its metadata and location.
-
 ### 7.3 ProcessingJob
 
-Represents execution of a computational processing task.
-
-Possible attributes:
+One processing run on a GPU worker.
 
 ```text
 id
@@ -311,87 +279,51 @@ created_at
 started_at
 finished_at
 error
+result_path
 ```
 
-Possible states:
+States:
 
 ```text
-queued
-   ↓
-processing
-   ↓
-completed
-
-or
-
-failed
+queued ──claim──▶ processing ──result + complete──▶ completed
+   ▲                   │
+   └──────retry─── failed ◀──fail──┘
 ```
 
-### 7.4 Experiment
+### 7.4 Experiment (planned)
 
-Represents one reproducible experimental run/configuration.
-
-A single Project may have multiple experiments.
-
-Example:
+One reproducible configuration. A project may have many experiments.
 
 ```text
-Project: Room A
-
-├── Experiment A
-│   ├── configuration A
-│   └── result A
-│
-├── Experiment B
-│   ├── configuration B
-│   └── result B
-│
-└── Experiment C
-    ├── configuration C
-    └── result C
+id
+project_id
+image_count        (e.g. N, 0.7N)
+frame_selection    (uniform, sharpness-based, ...)
+training_config    (JSON: iterations, densification, regularization, ...)
+pose_source        (full reconstruction / per-subset COLMAP)
+seed
+software_versions  (PyTorch, CUDA, gsplat, COLMAP)
+gpu_model
+created_at
 ```
 
-An experiment should preserve enough information to reproduce the
-processing configuration.
-
-### 7.5 Metric
-
-Represents a structured measurement produced during an experiment.
-
-Potential metrics include:
+### 7.5 Metric (planned)
 
 ```text
-PSNR
-SSIM
-LPIPS
-
-FPS
-frame_time
-
-model_size
-GPU_memory
-
-scene_load_time
-interaction_latency
-
-COLMAP_time
-training_time
+experiment_id
+name   (PSNR, SSIM, LPIPS, training_time, peak_gpu_memory,
+        registered_cameras, num_gaussians, model_size, ...)
+value
 ```
 
-The final set of metrics will be determined during implementation and
-experimental design.
 
 ## 8. Storage Architecture
-
-Large project files are stored separately from structured metadata.
-
-Initial local storage layout:
 
 ```text
 storage/
 └── projects/
     └── <project_uuid>/
-        ├── input/
+        ├── input/      uploaded images / extracted frames
         ├── analysis/
         ├── colmap/
         ├── gaussian/
@@ -400,12 +332,10 @@ storage/
         └── logs/
 ```
 
-Conceptually:
-
 ```text
 PostgreSQL                  File Storage
 
-Project                     input/*.jpg
+Project                     input/*
 Image metadata              colmap/*
 Job state                   gaussian/*
 Experiment config           result/*
@@ -413,107 +343,77 @@ Metrics                     metrics/*
                             logs/*
 ```
 
-PostgreSQL answers:
+PostgreSQL answers: *what exists and in which state?*
+Storage answers: *where is the actual data?*
 
-> What exists and what is its state?
 
-Storage answers:
-
-> Where is the actual data?
-
-## 9. Processing Architecture
-
-Heavy reconstruction processing is separated from the main backend.
+## 9. Processing Pipeline
 
 ```text
-Backend
-   │
-   │ Processing Job
-   ▼
-GPU Worker
-   │
-   ├── obtain input data
-   │
-   ▼
-Input preparation
-   │
-   ▼
-COLMAP
-   │
-   ▼
-3D Gaussian Splatting
-   │
-   ▼
-Evaluation
-   │
-   ▼
-Result
-   │
-   ├── reconstructed representation
-   ├── metrics
-   └── logs
-   │
-   ▼
-Backend
+Upload (images or MP4)
+     │
+     ▼
+Frame extraction (FFmpeg, frame_count)
+     │
+     ▼
+Train / test split
+(fixed test views, gap around test frames
+ to avoid leakage between neighbouring video frames)
+     │
+     ▼
+Training subsets (N, 0.9N, ..., 0.5N)
+     │
+     ▼
+COLMAP: feature extraction → matching → sparse reconstruction
+     │
+     ▼
+3DGS training (gsplat, checkpoints)
+     │
+     ▼
+Evaluation on test views (PSNR, SSIM, LPIPS)
+     │
+     ▼
+Result archive: model, metrics.json, config, logs
+     │
+     ▼
+Backend → Rendering server
 ```
 
-The processing interface should be designed so that the GPU execution
-environment can be changed without redesigning the main application.
-
-Possible execution environments may include:
-
-* university GPU infrastructure,
-* cloud GPU server,
-* development/prototyping environment.
-
-The final execution environment is TBD.
-
-## 10. COLMAP and 3DGS Pipeline
-
-The reconstruction pipeline is conceptually:
+Planned video API:
 
 ```text
-Input Images
-     │
-     ▼
-Feature Extraction
-     │
-     ▼
-Feature Matching
-     │
-     ▼
-Camera Pose Estimation /
-Sparse Reconstruction
-     │
-     ▼
-COLMAP Output
-     │
-     ▼
-3D Gaussian Splatting
-Training / Optimization
-     │
-     ▼
-Gaussian Scene Representation
-     │
-     ▼
-Novel View Rendering
+POST /projects/{project_id}/video
+  video        MP4 file
+  frame_count  number of frames to extract
 ```
 
-COLMAP provides the camera/reconstruction information required by the
-selected 3DGS implementation.
+Proposed limits (not final): `DEFAULT_FRAME_COUNT = 300`,
+`MAX_FRAME_COUNT = 2000`, maximum upload size 2 GB. Frame extraction
+runs asynchronously, not inside the HTTP request.
 
-3DGS creates a representation that can subsequently be rendered from
-new virtual camera viewpoints.
+
+## 10. API (current)
+
+```text
+POST /projects
+POST /projects/{project_id}/images
+GET  /projects/{project_id}/input
+
+POST /projects/{project_id}/process
+
+POST /processing-jobs/claim
+POST /processing-jobs/{job_id}/complete
+POST /processing-jobs/{job_id}/fail
+POST /processing-jobs/{job_id}/retry
+POST /processing-jobs/{job_id}/result
+GET  /processing-jobs/{job_id}
+GET  /processing-jobs/{job_id}/result
+```
+
 
 ## 11. Logging and Metrics
 
-Two different kinds of information are collected.
-
-### Raw Logs
-
-Raw execution logs are stored as files.
-
-Example:
+Raw logs are stored as files:
 
 ```text
 logs/
@@ -522,438 +422,191 @@ logs/
 └── evaluation.log
 ```
 
-They are primarily used for:
+Structured metrics are stored per experiment (`metrics.json` in the
+result archive, later the Metric table) so they can be queried and
+exported for analysis.
 
-* debugging,
-* error analysis,
-* reproducibility.
-
-### Structured Metrics
-
-Measurements required for analysis are stored in structured form.
-
-Example:
-
-```text
-experiment_id
-PSNR
-SSIM
-FPS
-frame_time
-model_size
-GPU_memory
-training_time
-```
-
-These values can later be queried and exported for experimental
-analysis.
 
 ## 12. Interactive Rendering
 
-After reconstruction is completed, the user should be able to explore
-the generated scene using a virtual camera.
-
-Conceptually:
+Rendering of novel views runs on a separate rendering server.
 
 ```text
-3DGS Scene
-     │
-     ▼
-Renderer
-     │
-     ▲
-     │ camera pose
-     │
-User Input
-     │
-     ▼
-Virtual Camera
+Client                       Rendering server
+  │   camera pose                 │
+  │   (x, y, z, yaw, pitch)       │
+  ├──────────────────────────────▶│
+  │                               │ render trained 3DGS scene
+  │        rendered frame         │
+  │◀──────────────────────────────┤
 ```
 
-The user can modify:
+Open points: hardware of the rendering server (GPU or not), transport
+(individual frames vs. stream), target frame rate.
+
+
+## 13. Experimental Design
 
 ```text
-position:
-x, y, z
-
-orientation:
-yaw, pitch
+1. Baseline         N images, default settings        → quality X
+2. Seed variance    baseline × 3 seeds                → tolerance for "same X"
+3. Degradation      0.9N ... 0.5N, default settings   → how much quality drops
+4. One-at-a-time    0.7N, change one setting at a time→ effect of each setting
+5. Combination      0.7N, best settings combined      → is X reached?
+                    then: smallest fraction of N that still reaches X
+6. Cost             training time, peak GPU memory vs. baseline
 ```
 
-The renderer generates novel views corresponding to the current virtual
-camera pose.
+Candidate settings (gsplat `simple_trainer`, to be verified against the
+installed version):
 
-The exact rendering architecture is TBD.
+| Group              | Setting                                        |
+|--------------------|------------------------------------------------|
+| Frame selection    | uniform / drop blurred frames / pose coverage  |
+| Training length    | `max_steps`                                    |
+| Densification      | `grow_grad2d`, `refine_every`, `refine_stop_iter` |
+| Opacity reset, pruning | `reset_every`, `prune_opa`                 |
+| Regularization     | `opacity_reg`, `scale_reg`                     |
+| Colour             | `sh_degree`                                    |
+| Resolution         | `data_factor` (kept constant within a series)  |
 
-Possible approaches include:
+Rules for methodological correctness:
 
-1. client-side rendering of the 3DGS representation,
-2. server-side rendering and transmission of rendered output.
+- the same held-out test views are used in all experiments and are never
+  used for training,
+- neighbouring video frames of test views are excluded from training,
+- the main series uses camera poses from the full COLMAP reconstruction,
+  so only the effect of 3DGS training is measured; a separate series
+  runs COLMAP on each subset to show the real user scenario,
+- resolution, preprocessing, seeds, software versions and GPU model are
+  recorded for every run,
+- training time is compared only between runs on the same GPU type,
+- improvements are claimed only with experimental evidence; failed
+  attempts are documented.
 
-The final architecture will be selected based on implementation
-feasibility and interactive performance.
 
-## 13. Experimental Architecture
+## 14. Measurements
 
-Input-data-quality analysis is not the primary research objective of
-this project.
+| Category        | Metric                                      |
+|-----------------|---------------------------------------------|
+| Visual quality  | PSNR, SSIM, LPIPS, visual inspection        |
+| Training cost   | training time, peak GPU memory              |
+| Pose estimation | registered cameras, reprojection error      |
+| Representation  | number of Gaussians, model size             |
+| Rendering       | frame time on the rendering server (secondary) |
 
-Experiments therefore use controlled/fixed input data when evaluating
-3DGS configurations.
 
-```text
-                    FIXED DATASET
-                         │
-             ┌───────────┼───────────┐
-             ▼           ▼           ▼
-          Config A    Config B    Config C
-             │           │           │
-             ▼           ▼           ▼
-           3DGS        3DGS        3DGS
-             │           │           │
-             ▼           ▼           ▼
-          Result A    Result B    Result C
-             │           │           │
-             └───────────┼───────────┘
-                         ▼
-                    COMPARISON
-```
+## 15. GPU Environment
 
-The primary relationship to investigate is:
+- Main environment: Google Colab; backup: Kaggle.
+- Sessions can time out and the file system is temporary → checkpoints
+  and results are saved persistently (Drive / Kaggle datasets / upload
+  to backend).
+- Two GPUs on Kaggle do not provide combined memory to one process.
+- Last verified state: `PyTorch 2.14.1+cu130`, `CUDA: True`,
+  `gsplat 1.5.3` (installed via pip). CUDA rasterization and backward
+  pass are not verified yet.
 
-```text
-                 VISUAL QUALITY
-                       ▲
-                      / \
-                     /   \
-                    /     \
-                   ▼       ▼
-        COMPUTATIONAL     INTERACTIVITY
-             COST
-```
-
-The purpose is not necessarily to find the configuration with the
-highest visual quality.
-
-Instead, the experiments investigate the trade-off between visual
-quality and interactive performance in the context of telepresence.
-
-## 14. Experimental Measurements
-
-### Visual Quality
-
-Candidate metrics:
-
-```text
-PSNR
-SSIM
-LPIPS
-```
-
-### Rendering / Inference Performance
-
-Candidate metrics:
-
-```text
-FPS
-frame time
-```
-
-### Resource Requirements
-
-Candidate metrics:
-
-```text
-model size
-GPU memory usage
-number of Gaussian primitives
-```
-
-### System Interactivity
-
-Candidate metrics:
-
-```text
-scene loading time
-interaction latency
-responsiveness
-```
-
-### Processing
-
-Secondary measurements may include:
-
-```text
-COLMAP processing time
-3DGS training time
-```
-
-## 15. User Evaluation
-
-A user evaluation may be performed to connect technical performance
-with perceived interactivity.
-
-Example interaction:
-
-```text
-Load Scene
-    ↓
-Navigate
-    ↓
-Rotate Camera
-    ↓
-Move Through Scene
-    ↓
-Complete Navigation Task
-    ↓
-Evaluate Experience
-```
-
-Possible measurements:
-
-```text
-task completion time
-perceived smoothness
-responsiveness
-ease of navigation
-visual quality
-overall experience
-```
-
-The exact evaluation protocol and number of participants are TBD.
 
 ## 16. MVP Definition
 
-The Minimum Viable Product is an end-to-end implementation of the main
-NVS workflow.
-
 ```text
-Create Project
-      ↓
-Upload Images
-      ↓
-Store Images + Metadata
-      ↓
-Create Processing Job
-      ↓
-Execute Processing
-      ↓
-COLMAP
-      ↓
-3DGS
-      ↓
-Return Result
-      ↓
-Load Result in Web Viewer
-      ↓
-Interactively Move Virtual Camera
-      ↓
-Render Novel Views
+Create project
+   ↓
+Upload images or video
+   ↓
+Extract frames, store files + metadata
+   ↓
+Create processing job
+   ↓
+GPU worker: COLMAP → 3DGS → evaluation
+   ↓
+Return result
+   ↓
+Rendering server loads the scene
+   ↓
+Client moves the virtual camera and receives novel views
 ```
 
-The MVP is considered complete when a user can upload a dataset,
-process it and interactively explore the reconstructed scene through
-the application.
+The MVP is complete when a user can upload a dataset, process it and
+explore the reconstructed scene interactively.
+
 
 ## 17. Bachelor Thesis Complete Version
 
-The final bachelor project extends the MVP with systematic evaluation.
-
 ```text
 MVP
- │
- ├── experiment management
- │
+ ├── experiment management (Experiment, Metric)
  ├── reproducible configurations
- │
  ├── automatic metrics collection
- │
- ├── processing logs
- │
- ├── quality evaluation
- │
- ├── rendering performance evaluation
- │
- ├── latency/interactivity evaluation
- │
- └── user evaluation
- │
+ ├── baseline and degradation curve
+ ├── setting-by-setting analysis at reduced image count
+ └── answer: can quality X be reached with ~0.7N images?
  ▼
-Experimental Results
- │
- ▼
-Analysis
- │
- ▼
-Conclusions
+Analysis → Conclusions
 ```
 
-The final result therefore consists of both:
 
-1. a functional software system,
-2. experimentally validated conclusions about interactive NVS using
-   3D Gaussian Splatting.
+## 18. Out of Scope
 
-## 18. Optional Extensions
+* developing a new NVS algorithm from scratch,
+* replacing COLMAP,
+* a new neural rendering architecture,
+* distributed GPU cluster management, Kubernetes, complex microservices,
+* production authentication/authorization,
+* mobile application.
 
-The following features are considered optional and are not required
-for the initial MVP:
 
-* automatic optimization of 3DGS configurations,
-* model pruning/compression,
-* level-of-detail techniques,
-* automatic selection of processing parameters,
-* ML-based prediction of performance/quality,
-* comparison of client-side and server-side rendering architectures.
-
-These extensions should only be implemented after the complete
-end-to-end MVP is functional.
-
-## 19. Out of Scope
-
-The following tasks are currently outside the primary scope:
-
-* development of a new NVS algorithm from scratch,
-* development of a new COLMAP replacement,
-* development of a new neural rendering architecture,
-* distributed GPU cluster management,
-* Kubernetes infrastructure,
-* complex microservice architecture,
-* full production authentication/authorization system,
-* mobile application,
-* detailed research into input-image quality.
-
-The project should remain focused on interactive NVS and its
-experimental evaluation.
-
-## 20. Current Implementation Status
-
-Currently implemented:
+## 19. Current Implementation Status
 
 ```text
-[x] Git repository
-[x] FastAPI application
-[x] PostgreSQL connection
-[x] SQLAlchemy
-[x] Alembic migrations
-[x] Project database model
-[x] Project creation
-[x] Project filesystem structure
-[x] Basic image upload
+[x] FastAPI application, PostgreSQL, SQLAlchemy, Alembic
+[x] Project model + project creation with storage directories
+[x] Image model + image upload and validation
+[x] ProcessingJob model and job API (claim/complete/fail/retry/result)   *
+[x] Worker: end-to-end test job (result = metadata ZIP, not a 3DGS model) *
+[x] 11 automated tests                                                    *
+[x] Manual COLMAP run on South Building: 128/128 cameras,
+    ~84,573 points, mean reprojection error ~0.61 px
+[x] gsplat 1.5.3 installed in Colab, CUDA available
 
-[ ] Image database model
-[ ] ProcessingJob model
-[ ] Experiment model
-[ ] Metrics model
-[ ] Processing worker
-[ ] COLMAP integration
-[ ] 3DGS integration
-[ ] Result management
-[ ] Web frontend
-[ ] Interactive viewer
-[ ] Experimental automation
-[ ] Experimental evaluation
-[ ] User evaluation
+[~] COLMAP integration in worker/pipeline.py (preliminary code)
+[ ] gsplat rasterization + backward test
+[ ] First trained 3DGS model
+[ ] Video upload + FFmpeg frame extraction
+[ ] Train/test split and image subsets
+[ ] Evaluation (PSNR, SSIM, LPIPS, time, GPU memory)
+[ ] Experiment and Metric models
+[ ] Rendering server
+[ ] Client viewer
+[ ] Experiments and analysis
+
+* implemented locally, must be pushed to this repository
 ```
 
-## 21. Development Roadmap
+
+## 20. Roadmap
 
 ```text
-Phase 1
-Architecture + Backend Foundation
-        ↓
-Project + Image persistence
-        ↓
-
-Phase 2
-Processing Job Architecture
-        ↓
-Worker interface
-        ↓
-
-Phase 3
-Reconstruction Pipeline
-        ↓
-COLMAP
-        ↓
-3DGS
-        ↓
-
-Phase 4
-End-to-End MVP
-        ↓
-Web Viewer
-        ↓
-Interactive Virtual Camera
-        ↓
-
-Phase 5
-Experiment Infrastructure
-        ↓
-Experiments + Metrics + Logs
-        ↓
-
-Phase 6
-Experimental Evaluation
-        ↓
-Quality / Performance / Latency
-        ↓
-
-Phase 7
-User Evaluation
-        ↓
-
-Phase 8
-Optional Optimizations
+Phase 1  Backend foundation + job infrastructure          (done)
+Phase 2  gsplat GPU test → first trained 3DGS model
+Phase 3  Video upload, frame extraction, subsets
+Phase 4  Evaluation pipeline and metrics
+Phase 5  Baseline X, degradation curve N ... 0.5N
+Phase 6  Setting-by-setting search at 0.7N, combination
+Phase 7  Rendering server + client viewer
+Phase 8  Analysis and thesis text
 ```
 
-## 22. Open Questions
 
-The following questions must still be resolved during development and
-consultation with the supervisor:
+## 21. Open Questions
 
-1. Which 3D Gaussian Splatting implementation will be used?
-2. What exactly is expected by the thesis assignment regarding
-   AI model training for fast inference?
-3. Which 3DGS parameters or optimization methods will be selected for
-   the experimental evaluation?
-4. Will final rendering be client-side or server-side?
-5. Which GPU infrastructure will be used for final experiments?
-6. Which quality metrics will be used in the final evaluation?
-7. How will interaction latency be defined and measured?
-8. What user-testing protocol will be used?
-
-````
-
-### Почему именно так
-
-Здесь есть важный принцип: **мы специально не выдаём неизвестное за уже принятое решение**. Например, `client-side vs server-side rendering`, конкретный 3DGS implementation, AI requirement и конкретные параметры экспериментов остаются `TBD`. Это вопросы, которые реально надо решить через литературу, прототип и консультацию с руководителем.
-
-При этом документ уже фиксирует нашу главную границу:
-
-```text
-Input-quality research
-        ≠
-твоя основная research problem
-
-ТВОЯ:
-3DGS/NVS
-quality ↔ inference ↔ interactivity
-````
-
-И архитектура поддерживает это с самого начала.
-
-Ещё мне нравится, что `architecture.md` теперь разделяет **MVP** и **готовую BP**. Это не одно и то же:
-
-```text
-MVP
-= доказать, что вся цепочка работает
-
-BP
-= MVP
-  + воспроизводимые эксперименты
-  + измерения
-  + анализ
-  + выводы
-```
-
+1. Which scene and which N is the baseline: South Building (128 images)
+   or own video?
+2. Tolerance for "the same result": seed variance or a fixed threshold?
+3. Camera poses for test views: one full COLMAP reconstruction, or
+   per-subset COLMAP with alignment?
+4. Rendering server: hardware (own GPU?) and transport to the client.
+5. GPU infrastructure for final experiments (university server?).
+6. What exactly does the thesis assignment require regarding
+   "AI model training for fast inference"?
