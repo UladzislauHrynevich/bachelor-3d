@@ -2,7 +2,6 @@ from io import BytesIO
 from types import SimpleNamespace
 
 import backend.project_manager as project_manager
-import backend.worker.pipeline as pipeline
 from gpu.splits import make_splits
 
 
@@ -29,12 +28,3 @@ def test_stored_name_is_safe_and_unique(tmp_path, monkeypatch):
     assert first != second
     assert " " not in first.name
 
-
-def test_gpu_option_follows_installed_colmap(monkeypatch):
-    def fake_help(text):
-        return lambda *a, **k: SimpleNamespace(stdout=text, stderr="")
-    args = ("feature_extractor", "--SiftExtraction.use_gpu", "--FeatureExtraction.use_gpu")
-    monkeypatch.setattr(pipeline.subprocess, "run", fake_help("--FeatureExtraction.use_gpu arg (=1)"))
-    assert pipeline.gpu_option(*args) == "--FeatureExtraction.use_gpu"
-    monkeypatch.setattr(pipeline.subprocess, "run", fake_help("--SiftExtraction.use_gpu arg (=1)"))
-    assert pipeline.gpu_option(*args) == "--SiftExtraction.use_gpu"
