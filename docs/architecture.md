@@ -87,15 +87,17 @@ See section 13 for the experimental design.
                  ┌───────────────────┐
                  │      CLIENT       │
                  │                   │
-                 │ Swagger UI        │
+                 │ Swagger UI, /ui   │
                  │ Upload / status   │
-                 │ Viewer (camera    │
-                 │ control, frames)  │
+                 │ Viewer: browser   │
+                 │ or server render  │
                  └─────────┬─────────┘
                            │ HTTP/API
                            ▼
                  ┌───────────────────┐
                  │  FASTAPI BACKEND  │
+                 │ FFmpeg frames     │
+                 │ (video upload)    │
                  └─────────┬─────────┘
                            │
         ┌──────────────────┼──────────────────┐
@@ -108,9 +110,8 @@ See section 13 for the experimental design.
                                              ▼
                                    ┌──────────────────┐
                                    │ GPU WORKER       │
-                                   │ (Colab / Kaggle) │
+                                   │ (Kaggle / Colab) │
                                    │                  │
-                                   │ FFmpeg frames    │
                                    │ COLMAP poses     │
                                    │ 3DGS (gsplat)    │
                                    │ Evaluation       │
@@ -123,9 +124,9 @@ See section 13 for the experimental design.
                                             ▼
                                    ┌──────────────────┐
                                    │ RENDERING SERVER │
-                                   │ trained scene    │
+                                   │ (optional mode)  │
                                    │ camera pose →    │
-                                   │ rendered frame   │
+                                   │ JPEG frame       │
                                    └────────┬─────────┘
                                             │ frames
                                             ▼
@@ -133,8 +134,13 @@ See section 13 for the experimental design.
 ```
 
 The GPU worker pulls jobs from the backend. Because of this, the GPU
-environment (Google Colab, Kaggle, a university server) can be changed
+environment (Kaggle, Google Colab, a university server) can be changed
 without changing the backend.
+
+The viewer has two rendering modes: in the default mode it downloads the
+trained scene (`GET /processing-jobs/{job_id}/scene.ply`) and renders it
+in the browser; in server mode (`?render=<url>`) it sends camera poses to
+`gpu/render_server.py` and displays the returned JPEG frames.
 
 
 ## 5. Main Components
@@ -147,13 +153,14 @@ Responsibilities:
 * upload images or video,
 * display processing status and errors,
 * display experiment results,
-* send virtual camera poses to the rendering server,
-* display the rendered frames.
+* render the 3DGS scene in the browser (client mode, three.js + Spark),
+  or send virtual camera poses to the rendering server and display the
+  returned frames (server mode).
 
-The client does not render the 3DGS scene itself and does not
-communicate with GPU workers.
+The client does not communicate with GPU workers.
 
-During early development, Swagger UI is used as the client.
+Clients: Swagger UI, a simple web UI served by the backend at `/ui`
+(`frontend/`) and the 3DGS viewer (`viewer/`, see `docs/viewer.md`).
 
 ### 5.2 FastAPI Backend
 
@@ -162,6 +169,8 @@ Responsibilities:
 * expose the HTTP API,
 * validate requests,
 * manage projects, images and videos,
+* extract frames from uploaded videos (FFmpeg, background task in the
+  API process, `backend/services/video_service.py`),
 * manage processing jobs,
 * communicate with the persistence layer,
 * receive and store processing results,
@@ -173,25 +182,32 @@ The backend does not contain COLMAP, 3DGS or rendering logic.
 
 Responsibilities:
 
-* claim queued jobs,
-* download input data (ZIP),
-* extract frames from video (FFmpeg),
-* build training subsets,
-* estimate camera poses (COLMAP),
-* train 3DGS (gsplat),
-* evaluate on held-out test views,
+* claim pending jobs (`backend/worker/worker.py`),
+* download input data (ZIP; images and already extracted video frames),
+* with `WORKER_PIPELINE=3dgs` (`backend/worker/pipeline.py`): estimate
+  camera poses (`gpu/colmap_reference.py`, pycolmap), train 3DGS
+  (`gpu/train_3dgs.py`, gsplat) and evaluate on held-out test views;
+  the default `WORKER_PIPELINE=test` only produces a metadata archive,
 * upload the result archive and report completion or failure.
+
+Training subsets for the experiments are built by `gpu/splits.py` and
+`gpu/splits_uniform_nested.py`, not by the worker.
 
 ### 5.4 Rendering Server
 
+`gpu/render_server.py` (runs on Kaggle GPU, optionally behind a tunnel).
+
 Responsibilities:
 
-* load a trained 3DGS scene,
-* receive a camera pose from the client,
-* render the corresponding novel view,
-* return the frame to the client.
+* load a trained 3DGS scene (`point_cloud.ply`, or `--job <id>` from the
+  backend),
+* receive a camera pose from the client
+  (`GET /render?token=..&x=..&y=..&z=..&yaw=..&pitch=..&w=..&h=..&fov=..&q=..`),
+* render the corresponding novel view with gsplat,
+* return it as a single JPEG frame with server-side timing headers
+  (`X-Render-Ms`, `X-Readback-Ms`, `X-Encode-Ms`, `X-Server-Ms`).
 
-The exact transport (single frames vs. stream) and hardware are TBD.
+Every request must carry the random token printed at server start.
 
 
 ## 6. Backend Layering
@@ -273,22 +289,27 @@ One processing run on a GPU worker.
 ```text
 id
 project_id
-status
-worker
+status        (pending / processing / completed / failed)
+provider      (default "Google_colab")
 created_at
 started_at
 finished_at
-error
-result_path
 ```
+
+The error message and the result archive are not stored in the table:
+the result is a file in project storage (`POST /processing-jobs/{job_id}/result`).
 
 States:
 
 ```text
-queued ──claim──▶ processing ──result + complete──▶ completed
-   ▲                   │
-   └──────retry─── failed ◀──fail──┘
+pending ──claim──▶ processing ──result + complete──▶ completed
+   ▲  ▲                 │  │
+   │  └── stale (JOB_STALE_HOURS, default 12) ──┘  │
+   └──────retry─── failed ◀──fail──────────────────┘
 ```
+
+A job left in `processing` longer than `JOB_STALE_HOURS` is returned to
+`pending`. The claim is an atomic conditional `UPDATE ... WHERE status = 'pending'`.
 
 ### 7.4 Experiment (planned)
 
@@ -350,46 +371,49 @@ Storage answers: *where is the actual data?*
 ## 9. Processing Pipeline
 
 ```text
-Upload (images or MP4)
+Upload (images or video)
      │
      ▼
-Frame extraction (FFmpeg, frame_count)
+Frame extraction (backend, FFmpeg, frame_count)
      │
      ▼
-Train / test split
-(fixed test views, gap around test frames
- to avoid leakage between neighbouring video frames)
+Train / test split: every 8th image (sorted by name) is a test view
+(planned: gap around test frames to avoid leakage between
+ neighbouring video frames)
      │
      ▼
-Training subsets (N, 0.9N, ..., 0.5N)
+Training subsets (experiments: gpu/splits*.py)
      │
      ▼
-COLMAP: feature extraction → matching → sparse reconstruction
+COLMAP (pycolmap): feature extraction → matching → sparse reconstruction
      │
      ▼
-3DGS training (gsplat, checkpoints)
+3DGS training (gsplat)
      │
      ▼
-Evaluation on test views (PSNR, SSIM, LPIPS)
+Evaluation on test views (PSNR, SSIM in train_3dgs.py; LPIPS in eval_expA.py)
      │
      ▼
-Result archive: model, metrics.json, config, logs
+Result archive: point_cloud.ply, metrics.json, renders, colmap_run.json, logs
      │
      ▼
-Backend → Rendering server
+Backend → viewer (scene.ply) or rendering server (--job)
 ```
 
-Planned video API:
+Video upload (implemented, `backend/routers/videos.py`,
+`backend/services/video_service.py`):
 
 ```text
 POST /projects/{project_id}/video
-  video        MP4 file
-  frame_count  number of frames to extract
+  video        video file, at most 2 GB
+  frame_count  number of frames to extract: 10–2000, default 300
 ```
 
-Proposed limits (not final): `DEFAULT_FRAME_COUNT = 300`,
-`MAX_FRAME_COUNT = 2000`, maximum upload size 2 GB. Frame extraction
-runs asynchronously, not inside the HTTP request.
+Frames are extracted by the backend in a FastAPI background task (not
+inside the HTTP request and not on the GPU worker). Evenly spaced frames
+are written to `<project>/input` and registered as images; `frames.json`
+is written before the database commit, so a failed write leaves no image
+rows.
 
 
 ## 10. API (current)
@@ -397,18 +421,29 @@ runs asynchronously, not inside the HTTP request.
 ```text
 POST /projects
 POST /projects/{project_id}/images
-GET  /projects/{project_id}/input
+GET  /projects/{project_id}/input                           [W]
+
+POST /projects/{project_id}/video
+GET  /projects/{project_id}/videos/{video_id}
+GET  /projects/{project_id}/videos/{video_id}/frames
+GET  /projects/{project_id}/videos/{video_id}/frames/{filename}
 
 POST /projects/{project_id}/process
 
-POST /processing-jobs/claim
-POST /processing-jobs/{job_id}/complete
-POST /processing-jobs/{job_id}/fail
+POST /processing-jobs/claim                                 [W]
+POST /processing-jobs/{job_id}/complete                     [W]
+POST /processing-jobs/{job_id}/fail                         [W]
 POST /processing-jobs/{job_id}/retry
-POST /processing-jobs/{job_id}/result
+POST /processing-jobs/{job_id}/result                       [W]
 GET  /processing-jobs/{job_id}
 GET  /processing-jobs/{job_id}/result
+GET  /processing-jobs/{job_id}/scene.ply
 ```
+
+`[W]` — called by the GPU worker. If the environment variable
+`WORKER_TOKEN` is set, these endpoints require the header
+`Authorization: Bearer <WORKER_TOKEN>` (`backend/security.py`); without
+it (local development, tests) they are open.
 
 
 ## 11. Logging and Metrics
@@ -429,33 +464,50 @@ exported for analysis.
 
 ## 12. Interactive Rendering
 
-Rendering of novel views runs on a separate rendering server.
+The viewer (`viewer/`) supports two modes:
+
+* **client mode** (default) — the scene (`?scene=<url>`, e.g.
+  `GET /processing-jobs/{job_id}/scene.ply`) is downloaded and rendered
+  in the browser (three.js + Spark);
+* **server mode** (`?render=<url>&token=<token>`) — rendering runs on
+  `gpu/render_server.py` on a GPU:
 
 ```text
-Client                       Rendering server
-  │   camera pose                 │
-  │   (x, y, z, yaw, pitch)       │
+Client                       Rendering server (gsplat)
+  │   GET /render: camera pose    │
+  │   (x, y, z, yaw, pitch),      │
+  │   size, fov, JPEG quality     │
   ├──────────────────────────────▶│
   │                               │ render trained 3DGS scene
-  │        rendered frame         │
+  │   JPEG frame + timing headers │
   │◀──────────────────────────────┤
 ```
 
-Open points: hardware of the rendering server (GPU or not), transport
-(individual frames vs. stream), target frame rate.
+Transport: individual JPEG frames over HTTP, not a stream. The viewer
+keeps at most one request in flight and always asks for the latest pose.
+Both modes record frame rate and latency (CSV export, orbit benchmark);
+details in `docs/viewer.md`.
 
 
 ## 13. Experimental Design
 
-```text
-1. Baseline         N images, default settings        → quality X
-2. Seed variance    baseline × 3 seeds                → tolerance for "same X"
-3. Degradation      0.9N ... 0.5N, default settings   → how much quality drops
-4. One-at-a-time    0.7N, change one setting at a time→ effect of each setting
-5. Combination      0.7N, best settings combined      → is X reached?
-                    then: smallest fraction of N that still reaches X
-6. Cost             training time, peak GPU memory vs. baseline
-```
+Scene: South Building (128 images). Every 8th image (sorted by name) is a
+fixed test view (16 views), the remaining 112 are the training pool.
+Camera poses of all series come from one full COLMAP reconstruction
+(`colmap_reference_20261203-1427`, pycolmap 4.2.1), so only the effect of
+3DGS training is measured. All runs: Kaggle Tesla T4, 30 000 steps,
+downscale 4, undistorted PINHOLE images.
+
+| Series | Training images | What changes | Status |
+|--------|-----------------|--------------|--------|
+| A | 112 / 100 / 75 / 50 | number of images; subsets by `np.linspace`, not nested (`docs/expA.md`) | done |
+| B | 101 / 79 / 57 / 35 | nested subsets 0.9 / 0.7 / 0.5 / 0.3 (`gpu/splits/south-building.json`, `run_expB.sh`) | done |
+| C | 112 / 100 / 75 / 50 | nested uniform subsets (`gpu/splits/south-building-uniform.json`, `run_expC.sh`); 112 = full pool, shared with A | done |
+| C seeds | as C | repeats of C with seed 0 / 1 / 2 (`run_expSeeds.sh`, summary `eval_seeds.py`) | done |
+| D | 50 | densification settings of `DefaultStrategy` (env `STRATEGY`) | done |
+| E | 112 / 100 / 75 / 50 | as C with working opacity reset (`OPACITY_RESET=1`), seeds 0 / 1 / 2, two GPUs in parallel (`run_expE.sh`) | running |
+
+Series A–D ran without opacity reset (see section 15).
 
 Candidate settings (gsplat `simple_trainer`, to be verified against the
 installed version):
@@ -474,10 +526,11 @@ Rules for methodological correctness:
 
 - the same held-out test views are used in all experiments and are never
   used for training,
-- neighbouring video frames of test views are excluded from training,
+- neighbouring video frames of test views are excluded from training
+  (planned, relevant for video input),
 - the main series uses camera poses from the full COLMAP reconstruction,
   so only the effect of 3DGS training is measured; a separate series
-  runs COLMAP on each subset to show the real user scenario,
+  running COLMAP on each subset to show the real user scenario is planned,
 - resolution, preprocessing, seeds, software versions and GPU model are
   recorded for every run,
 - training time is compared only between runs on the same GPU type,
@@ -498,14 +551,19 @@ Rules for methodological correctness:
 
 ## 15. GPU Environment
 
-- Main environment: Google Colab; backup: Kaggle.
-- Sessions can time out and the file system is temporary → checkpoints
-  and results are saved persistently (Drive / Kaggle datasets / upload
-  to backend).
-- Two GPUs on Kaggle do not provide combined memory to one process.
-- Last verified state: `PyTorch 2.14.1+cu130`, `CUDA: True`,
-  `gsplat 1.5.3` (installed via pip). CUDA rasterization and backward
-  pass are not verified yet.
+- Main environment: Kaggle, GPU Tesla T4 (background runs, quota about
+  30 h per week); Google Colab is used for debugging (`gpu/colab.ipynb`).
+- Sessions can time out and the file system is temporary → results are
+  saved persistently (Kaggle datasets / Drive / upload to backend).
+- Two GPUs on Kaggle ("T4 x2") do not provide combined memory to one
+  process; series E runs two independent trainings, one per GPU.
+- `gsplat 1.5.3` (pip). CUDA rasterization and backward pass are
+  confirmed by the smoke test (`gpu/smoke_test.py`) and by the training
+  runs of 30 000 steps in all series.
+- gsplat 1.5.3 never performs the opacity reset of `DefaultStrategy`
+  (wrong condition `== 0 & step > 0`). `gpu/train_3dgs.py` performs it
+  itself every `reset_every` steps (`OPACITY_RESET=1`, default);
+  `OPACITY_RESET=0` reproduces the behaviour of series A–D.
 
 
 ## 16. MVP Definition
@@ -561,27 +619,25 @@ Analysis → Conclusions
 
 ```text
 [x] FastAPI application, PostgreSQL, SQLAlchemy, Alembic
-[x] Project model + project creation with storage directories
-[x] Image model + image upload and validation
-[x] ProcessingJob model and job API (claim/complete/fail/retry/result)   *
-[x] Worker: end-to-end test job (result = metadata ZIP, not a 3DGS model) *
-[x] 11 automated tests                                                    *
-[x] Manual COLMAP run on South Building: 128/128 cameras,
-    ~84,573 points, mean reprojection error ~0.61 px
-[x] gsplat 1.5.3 installed in Colab, CUDA available
+[x] Project, image and video upload (FFmpeg frame extraction in the backend)
+[x] ProcessingJob queue: atomic claim, complete/fail/retry, result upload,
+    stale job requeue (JOB_STALE_HOURS), worker token (WORKER_TOKEN)
+[x] Worker: test pipeline and 3dgs pipeline (COLMAP → 3DGS → result.zip)
+[x] Automated tests (pytest; viewer self-tests), see docs/testing.md
+[x] COLMAP reference reconstruction of South Building (pycolmap 4.2.1)
+[x] gsplat rasterization + backward on CUDA (smoke test, Colab T4)
+[x] 3DGS training and evaluation (PSNR, SSIM, LPIPS, time, peak VRAM)
+[x] Fixed test views and training subsets (uniform, nested)
+[x] Rendering server (gsplat, JPEG frames over HTTP)
+[x] Viewer: browser rendering and server mode, latency recording
+[x] Experiment series A, B, C, C seeds, D
+[~] Series E (working opacity reset) — running
 
-[~] COLMAP integration in worker/pipeline.py (preliminary code)
-[ ] gsplat rasterization + backward test
-[ ] First trained 3DGS model
-[ ] Video upload + FFmpeg frame extraction
-[ ] Train/test split and image subsets
-[ ] Evaluation (PSNR, SSIM, LPIPS, time, GPU memory)
-[ ] Experiment and Metric models
-[ ] Rendering server
-[ ] Client viewer
-[ ] Experiments and analysis
-
-* implemented locally, must be pushed to this repository
+[ ] Experiment and Metric tables (results are in metrics.json files)
+[ ] Worker 3dgs pipeline run end-to-end on a real GPU
+[ ] Second scene
+[ ] User testing
+[ ] Analysis and thesis text
 ```
 
 
@@ -589,24 +645,19 @@ Analysis → Conclusions
 
 ```text
 Phase 1  Backend foundation + job infrastructure          (done)
-Phase 2  gsplat GPU test → first trained 3DGS model
-Phase 3  Video upload, frame extraction, subsets
-Phase 4  Evaluation pipeline and metrics
-Phase 5  Baseline X, degradation curve N ... 0.5N
-Phase 6  Setting-by-setting search at 0.7N, combination
-Phase 7  Rendering server + client viewer
+Phase 2  gsplat GPU test → first trained 3DGS model       (done)
+Phase 3  Video upload, frame extraction, subsets          (done)
+Phase 4  Evaluation pipeline and metrics                  (done)
+Phase 5  Baseline and degradation curve (series A–C)      (done)
+Phase 6  Settings at reduced image count (D, E)           (in progress)
+Phase 7  Rendering server + client viewer                 (done; user testing open)
 Phase 8  Analysis and thesis text
 ```
 
 
 ## 21. Open Questions
 
-1. Which scene and which N is the baseline: South Building (128 images)
-   or own video?
-2. Tolerance for "the same result": seed variance or a fixed threshold?
-3. Camera poses for test views: one full COLMAP reconstruction, or
-   per-subset COLMAP with alignment?
-4. Rendering server: hardware (own GPU?) and transport to the client.
-5. GPU infrastructure for final experiments (university server?).
-6. What exactly does the thesis assignment require regarding
+1. Tolerance for "the same result": seed variance or a fixed threshold?
+2. Which second scene, if any, and with which N?
+3. What exactly does the thesis assignment require regarding
    "AI model training for fast inference"?
