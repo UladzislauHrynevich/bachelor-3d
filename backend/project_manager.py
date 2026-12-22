@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 from PIL import Image
 import shutil
@@ -43,7 +44,10 @@ def get_project_directory(project_id):
 
 def add_image(project_id, image):
     extension = Path(image.filename).suffix.lower()
-    storage_name =  uuid4().hex + extension
+    # Original name first: COLMAP, the test split (every 8th image) and the uniform
+    # subsets all rely on the capture order given by sorted file names.
+    stem = re.sub(r"[^A-Za-z0-9_-]", "_", Path(image.filename).stem)[:80]
+    storage_name = f"{stem}_{uuid4().hex[:8]}{extension}"
     destination_path = get_project_directory(project_id) / "input" / storage_name
 
     with open (destination_path, "wb") as file:

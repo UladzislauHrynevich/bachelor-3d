@@ -8,12 +8,23 @@ for (let i = 1; i <= 20; i++) r.add({ t: i * 16, dt: i, cpu: 0.5, inputLatency: 
 
 const lines = r.toCsv().trim().split("\n");
 assert.equal(lines.length, 21);
-assert.equal(lines[0], "frame,t_ms,dt_ms,cpu_render_ms,input_latency_ms,x,y,z,yaw_deg,pitch_deg,splats");
-assert.equal(lines[1], "0,16,1,0.5,,1,2,3,90,-10,7"); // null latency → empty cell
-assert.equal(lines[2], "1,32,2,0.5,2,1,2,3,90,-10,7");
+assert.equal(lines[0], "frame,mode,t_ms,dt_ms,cpu_render_ms,input_latency_ms,x,y,z,yaw_deg,pitch_deg,splats," +
+  "pose_latency_ms,rtt_ms,net_ms,server_ms,gpu_render_ms,readback_ms,encode_ms,jpeg_bytes");
+assert.equal(lines[1], "0,client,16,1,0.5,,1,2,3,90,-10,7,,,,,,,,"); // null latency, no remote → empty cells
+assert.equal(lines[2], "1,client,32,2,0.5,2,1,2,3,90,-10,7,,,,,,,,");
 
 assert.deepEqual(r.summary("dt"), { n: 20, mean: 10.5, p50: 10, p95: 19 });
 assert.deepEqual(r.summary("inputLatency"), { n: 10, mean: 11, p50: 10, p95: 20 }); // only even frames
+assert.equal(r.summary("rtt"), null); // client samples have no remote part
+
+// server-mode sample
+r.add({
+  t: 500, dt: 40, cpu: 3, inputLatency: 90, pose, splats: 0, mode: "server",
+  remote: { poseLatency: 85, rtt: 80, net: 50, server: 30, gpuRender: 12, readback: 2, encode: 9, bytes: 123456 },
+});
+assert.equal(r.toCsv().trim().split("\n")[21], "20,server,500,40,3,90,1,2,3,90,-10,0,85,80,50,30,12,2,9,123456");
+assert.deepEqual(r.summary("net"), { n: 1, mean: 50, p50: 50, p95: 50 });
+
 r.clear();
 assert.equal(r.summary("cpu"), null);
 console.log("metrics.ts: ok");

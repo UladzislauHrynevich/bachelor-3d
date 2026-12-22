@@ -159,6 +159,9 @@ class Renderer:
 def make_handler(renderer, token):
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"  # keep-alive: bez nového TCP/TLS spojenia na každú snímku
+        # TCP_NODELAY: hlavičky a telo idú v dvoch zápisoch; s Nagleho algoritmom a oneskoreným ACK klienta
+        # pri keep-alive čaká každá odpoveď ~40 ms navyše (namerané vo vieweri na localhoste: sieť 47 ms → pozri docs/viewer.md)
+        disable_nagle_algorithm = True
 
         def send(self, code, body, ctype="text/plain", extra=None):
             self.send_response(code)
@@ -185,7 +188,10 @@ def make_handler(renderer, token):
                 return self.send(400, f"bad request: {e}\n".encode())
             if not secrets.compare_digest(req["token"], token):
                 return self.send(403, b"bad token\n")
-            jpeg, timing = renderer.render(req)
+            try:
+                jpeg, timing = renderer.render(req)
+            except Exception as e:  # napr. nedostatok pamäte GPU pri veľkom rozlíšení: odpoveď 500 namiesto zhodeného spojenia
+                return self.send(500, f"render failed: {type(e).__name__}: {e}\n".encode())
             timing["X-Server-Ms"] = (time.perf_counter() - t0) * 1e3
             self.send(200, jpeg, "image/jpeg", timing)
 
@@ -211,12 +217,33 @@ def start_tunnel(port):
     raise RuntimeError("cloudflared nevrátil adresu tunela")
 
 
+def scene_url(backend, job_id):
+    """URL natrénovanej scény úlohy v backende (GET /processing-jobs/{id}/scene.ply)."""
+    return f"{backend.rstrip('/')}/processing-jobs/{job_id}/scene.ply"
+
+
+def download_scene(backend, job_id, out_dir="."):
+    """Stiahne scene.ply dokončenej úlohy z backendu a vráti lokálnu cestu."""
+    from urllib.request import urlretrieve
+    path = os.path.join(out_dir, f"scene_{job_id}.ply")
+    url = scene_url(backend, job_id)
+    print("sťahujem", url)
+    urlretrieve(url, path)
+    return path
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("ply")
-    ap.add_argument("--port", type=int, default=8000)
+    ap.add_argument("ply", nargs="?", help="lokálny point_cloud.ply (alebo použi --job)")
+    ap.add_argument("--job", help="ID dokončenej úlohy v backende; scéna sa stiahne z /processing-jobs/<id>/scene.ply")
+    ap.add_argument("--backend", default="http://127.0.0.1:8000", help="adresa FastAPI backendu pre --job")
+    ap.add_argument("--port", type=int, default=8765, help="predvolene 8765, aby nekolidoval s backendom na 8000")
     ap.add_argument("--tunnel", action="store_true", help="zverejniť cez Cloudflare quick tunnel")
     args = ap.parse_args()
+    if bool(args.ply) == bool(args.job):
+        ap.error("zadaj buď cestu k .ply, alebo --job")
+    if args.job:
+        args.ply = download_scene(args.backend, args.job)
 
     import torch
     print("GPU:", torch.cuda.get_device_name(0), "| torch", torch.__version__)

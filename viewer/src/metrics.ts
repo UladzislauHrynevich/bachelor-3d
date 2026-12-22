@@ -1,15 +1,34 @@
-// Per-frame measurements of the client viewer, exported as CSV for the latency analysis.
+// Per-frame measurements of the viewer (client and server rendering), exported as CSV for the latency analysis.
 
 export type Pose = { x: number; y: number; z: number; yaw: number; pitch: number }; // degrees
 
+/** Extra per-frame values that exist only in server mode (all ms except bytes). */
+export type RemoteSample = {
+  poseLatency: number; // pose became current in the viewer → frame drawn
+  rtt: number; // request sent → response body received
+  net: number | null; // rtt − server time = network + tunnel + HTTP overhead
+  server: number | null; // X-Server-Ms: whole request handling on the server
+  gpuRender: number | null; // X-Render-Ms: gsplat rasterization
+  readback: number | null; // X-Readback-Ms: GPU → CPU copy
+  encode: number | null; // X-Encode-Ms: JPEG encoding
+  bytes: number; // JPEG size
+};
+
 export type FrameSample = {
-  t: number; // ms, performance.now() after renderer.render() returned
-  dt: number; // ms since previous frame (rAF to rAF)
-  cpu: number; // ms spent in renderer.render() on the CPU (GPU work is asynchronous, not included)
+  t: number; // ms, performance.now() when the frame was submitted (client) or drawn (server)
+  dt: number; // ms since previous frame
+  cpu: number; // client: renderer.render() on the CPU; server: decoding + drawing the JPEG
   inputLatency: number | null; // ms from the oldest unprocessed input event to t; null if no input this frame
   pose: Pose;
   splats: number;
+  mode?: "client" | "server"; // default client
+  remote?: RemoteSample;
 };
+
+export type SummaryKey = "dt" | "cpu" | "inputLatency" | "poseLatency" | "rtt" | "net" | "server" | "gpuRender";
+
+const COLUMNS = "frame,mode,t_ms,dt_ms,cpu_render_ms,input_latency_ms,x,y,z,yaw_deg,pitch_deg,splats," +
+  "pose_latency_ms,rtt_ms,net_ms,server_ms,gpu_render_ms,readback_ms,encode_ms,jpeg_bytes";
 
 export class Recorder {
   samples: FrameSample[] = [];
@@ -17,16 +36,20 @@ export class Recorder {
   clear() { this.samples = []; }
 
   toCsv(): string {
-    const head = "frame,t_ms,dt_ms,cpu_render_ms,input_latency_ms,x,y,z,yaw_deg,pitch_deg,splats";
-    const rows = this.samples.map((s, i) =>
-      [i, s.t, s.dt, s.cpu, s.inputLatency ?? "", s.pose.x, s.pose.y, s.pose.z, s.pose.yaw, s.pose.pitch, s.splats]
-        .map((v) => (typeof v === "number" ? +v.toFixed(3) : v)).join(","));
-    return [head, ...rows].join("\n") + "\n";
+    const rows = this.samples.map((s, i) => {
+      const r = s.remote;
+      return [i, s.mode ?? "client", s.t, s.dt, s.cpu, s.inputLatency, s.pose.x, s.pose.y, s.pose.z, s.pose.yaw, s.pose.pitch, s.splats,
+        r?.poseLatency, r?.rtt, r?.net, r?.server, r?.gpuRender, r?.readback, r?.encode, r?.bytes]
+        .map((v) => (typeof v === "number" ? +v.toFixed(3) : v ?? "")).join(",");
+    });
+    return [COLUMNS, ...rows].join("\n") + "\n";
   }
 
-  /** mean / median / 95th percentile of a column; null-valued samples are skipped. */
-  summary(key: "dt" | "cpu" | "inputLatency") {
-    const v = this.samples.map((s) => s[key]).filter((x): x is number => x !== null).sort((a, b) => a - b);
+  /** mean / median / 95th percentile of a column; samples without a value are skipped. */
+  summary(key: SummaryKey) {
+    const pick = (s: FrameSample): number | null | undefined =>
+      key === "dt" || key === "cpu" || key === "inputLatency" ? s[key] : s.remote?.[key];
+    const v = this.samples.map(pick).filter((x): x is number => typeof x === "number").sort((a, b) => a - b);
     if (!v.length) return null;
     const q = (p: number) => v[Math.min(v.length - 1, Math.ceil(p * v.length) - 1)]; // nearest-rank percentile
     return { n: v.length, mean: v.reduce((a, b) => a + b, 0) / v.length, p50: q(0.5), p95: q(0.95) };

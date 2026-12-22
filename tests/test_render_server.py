@@ -117,3 +117,29 @@ def test_http_handler_token_validation_and_timing_headers():
         assert float(r.headers["X-Render-Ms"]) == 1.5 and float(r.headers["X-Server-Ms"]) >= 0
     finally:
         server.shutdown()
+
+
+def test_scene_url():
+    from gpu.render_server import scene_url
+    assert scene_url("http://127.0.0.1:8000/", "abc") == "http://127.0.0.1:8000/processing-jobs/abc/scene.ply"
+
+
+def test_download_scene_from_http(tmp_path):
+    """--job: scéna sa stiahne cez HTTP z cesty, ktorú obsluhuje backend."""
+    import functools
+    import threading
+    from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+
+    from gpu.render_server import download_scene
+
+    served = tmp_path / "srv" / "processing-jobs" / "job1"
+    served.mkdir(parents=True)
+    (served / "scene.ply").write_bytes(b"ply\nfake")
+    handler = functools.partial(SimpleHTTPRequestHandler, directory=str(tmp_path / "srv"))
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        path = download_scene(f"http://127.0.0.1:{server.server_port}", "job1", out_dir=str(tmp_path))
+    finally:
+        server.shutdown()
+    assert open(path, "rb").read() == b"ply\nfake"

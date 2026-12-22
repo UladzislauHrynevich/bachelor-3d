@@ -1,12 +1,16 @@
 import * as THREE from "three";
 import { SparkRenderer, SplatMesh } from "@sparkjsdev/spark";
 import { parsePly, filterPly, bounds, type Ply, type Filter } from "./ply";
-import { Recorder, type Pose } from "./metrics";
+import { Recorder, type Pose, type SummaryKey } from "./metrics";
+import { RemoteView, orbitPose, type Orbit, type RenderParams } from "./remote";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const view = $("view"), status = $("status"), edit = $<HTMLFieldSetElement>("edit"), hud = $("hud");
 const opacityInput = $<HTMLInputElement>("opacity"), showBox = $<HTMLInputElement>("showBox");
 const recBtn = $<HTMLButtonElement>("rec"), csvBtn = $<HTMLButtonElement>("csv");
+const modeSel = $<HTMLSelectElement>("mode"), srvUrl = $<HTMLInputElement>("srv-url"), srvToken = $<HTMLInputElement>("srv-token");
+const srvQ = $<HTMLInputElement>("srv-q"), srvScale = $<HTMLSelectElement>("srv-scale"), remoteCanvas = $<HTMLCanvasElement>("remote");
+const orbitBtn = $<HTMLButtonElement>("orbit"), orbitSec = $<HTMLInputElement>("orbit-sec");
 
 const renderer = new THREE.WebGLRenderer({ antialias: false });
 view.appendChild(renderer.domElement);
@@ -29,7 +33,8 @@ const filter: Filter = { min: [0, 0, 0], max: [0, 0, 0], minOpacity: 0 };
 
 // ---- camera pose: position (x, y, z) in world coords + yaw/pitch in degrees; yaw 0 looks down −Z ----
 const pose: Pose = { x: 0, y: 0, z: 5, yaw: 0, pitch: 0 };
-let speed = 1; // world units per second, set from scene size on load
+let speed = 1; // world units per second, set from scene size on load; +/- change it
+let keepPose = false; // ?pose= given: loading a scene does not move the camera
 const keys = new Set<string>();
 let pendingInput: number | null = null; // timeStamp of the oldest input event not yet rendered
 
@@ -59,9 +64,10 @@ function showPose() {
   for (const [k, input] of poseInputs) if (document.activeElement !== input) input.value = pose[k].toFixed(k === "yaw" || k === "pitch" ? 1 : 3);
 }
 
-renderer.domElement.addEventListener("pointerdown", (e) => renderer.domElement.setPointerCapture(e.pointerId));
-renderer.domElement.addEventListener("pointermove", (e) => {
-  if (!renderer.domElement.hasPointerCapture(e.pointerId)) return;
+// listeners on #view, not the WebGL canvas: in server mode the canvas is hidden under the JPEG canvas
+view.addEventListener("pointerdown", (e) => view.setPointerCapture(e.pointerId));
+view.addEventListener("pointermove", (e) => {
+  if (!view.hasPointerCapture(e.pointerId)) return;
   pose.yaw -= e.movementX * 0.2;
   pose.pitch -= e.movementY * 0.2;
   noteInput(e);
@@ -69,6 +75,8 @@ renderer.domElement.addEventListener("pointermove", (e) => {
 addEventListener("keydown", (e) => {
   if (e.target instanceof HTMLInputElement) return;
   if (!e.repeat) noteInput(e);
+  if (e.code === "Equal" || e.code === "NumpadAdd") speed *= 1.5;
+  if (e.code === "Minus" || e.code === "NumpadSubtract") speed /= 1.5;
   keys.add(e.code);
 });
 addEventListener("keyup", (e) => keys.delete(e.code));
@@ -98,23 +106,114 @@ addEventListener("resize", resize);
 resize();
 applyPose();
 
+// ---- server rendering (gpu/render_server.py) ----
+const remote = new RemoteView(remoteCanvas, "", "");
+let serverMode = false, lastDrawn = 0;
+const MAX_W = 1920, MAX_H = 1080; // render_server.py limits
+
+function remoteParams(): RenderParams {
+  const s = Number(srvScale.value);
+  const w = view.clientWidth * s, h = view.clientHeight * s;
+  const k = Math.min(1, MAX_W / w, MAX_H / h); // keep the aspect ratio inside the server limits
+  return { w: Math.max(16, w * k), h: Math.max(16, h * k), fov: camera.fov, q: Number(srvQ.value) };
+}
+
+function setMode(m: string) {
+  serverMode = m === "server";
+  modeSel.value = serverMode ? "server" : "client";
+  remoteCanvas.hidden = !serverMode;
+  if (serverMode) $("drop").hidden = true; // the scene lives on the server, no local file needed
+  renderer.domElement.style.visibility = serverMode ? "hidden" : "visible";
+  remote.base = srvUrl.value.trim();
+  remote.token = srvToken.value.trim();
+  remote.invalidate();
+  lastDrawn = 0;
+  if (serverMode && !remote.base) status.textContent = "Серверный режим: укажи адрес render-сервера и токен.";
+}
+modeSel.onchange = () => setMode(modeSel.value);
+srvUrl.onchange = srvToken.onchange = srvQ.onchange = srvScale.onchange = () => setMode(modeSel.value);
+
+remote.onFrame = (f) => {
+  const dt = lastDrawn ? f.drawnAt - lastDrawn : 0;
+  lastDrawn = f.drawnAt;
+  const rtt = f.receivedAt - f.sentAt;
+  const sample = {
+    t: f.drawnAt, dt, cpu: f.drawnAt - f.receivedAt, inputLatency: f.inputAt === null ? null : f.drawnAt - f.inputAt,
+    pose: f.pose, splats: 0, mode: "server" as const, // the rendered pose, not the current one
+    remote: {
+      poseLatency: f.drawnAt - f.poseSetAt, rtt, net: f.timings.server === null ? null : rtt - f.timings.server,
+      server: f.timings.server, gpuRender: f.timings.render, readback: f.timings.readback, encode: f.timings.encode, bytes: f.bytes,
+    },
+  };
+  if (recording) recorder.add(sample);
+  hudFrames++; hudCpu += sample.cpu; hudRtt = rtt; hudNet = sample.remote.net; hudGpu = f.timings.render;
+  if (sample.inputLatency !== null) hudLatency = sample.inputLatency;
+};
+
+// ---- benchmark orbit: the same deterministic path in both modes ----
+let orbit: (Orbit & { start: number }) | null = null;
+
+function startOrbit(now: number) {
+  let c: THREE.Vector3, radius: number;
+  if (ply || mesh) {
+    const b = ply ? new THREE.Box3(new THREE.Vector3(...full.min), new THREE.Vector3(...full.max)).applyMatrix4(content.matrixWorld)
+                  : mesh!.getBoundingBox(true).applyMatrix4(content.matrixWorld);
+    c = b.getCenter(new THREE.Vector3());
+    radius = b.getSize(new THREE.Vector3()).length() / 2 * 0.8 || 1;
+  } else { // server mode without a local scene: orbit around the point 3 units in front of the camera
+    const dir = new THREE.Vector3(0, 0, -1).applyEuler(camera.rotation);
+    c = camera.position.clone().addScaledVector(dir, 3);
+    radius = 3;
+  }
+  const height = radius * 0.3;
+  orbit = { cx: c.x, cy: c.y, cz: c.z, radius, height, periodSec: Math.max(2, Number(orbitSec.value) || 20), start: now };
+  if (!recording) recBtn.click();
+  orbitBtn.textContent = "Облёт…";
+  orbitBtn.disabled = true;
+}
+
+function stepOrbit(now: number) {
+  if (!orbit) return;
+  const t = (now - orbit.start) / 1000;
+  if (t >= orbit.periodSec) {
+    orbit = null;
+    orbitBtn.textContent = "Облёт";
+    orbitBtn.disabled = false;
+    if (recording) recBtn.click();
+    return;
+  }
+  Object.assign(pose, orbitPose(orbit, t));
+}
+orbitBtn.onclick = () => startOrbit(performance.now());
+
+let hudRtt = 0, hudNet: number | null = null, hudGpu: number | null = null;
 renderer.setAnimationLoop((now: number) => {
   const dt = lastFrame ? now - lastFrame : 0;
   lastFrame = now;
-  move(dt / 1000);
+  if (orbit) stepOrbit(now); else move(dt / 1000);
   applyPose();
-  const t0 = performance.now();
-  renderer.render(scene, camera);
-  const t = performance.now();
-  // shortcut: latency is input event → render() submitted on the CPU, not → photons on screen; real motion-to-photon needs an external camera
-  const inputLatency = pendingInput === null ? null : t - pendingInput;
-  pendingInput = null;
-  if (recording) recorder.add({ t, dt, cpu: t - t0, inputLatency, pose: { ...pose }, splats: mesh?.packedSplats?.numSplats ?? 0 });
+  if (serverMode) {
+    remote.tick(pose, remoteParams(), now, pendingInput);
+    pendingInput = null;
+  } else {
+    const t0 = performance.now();
+    renderer.render(scene, camera);
+    const t = performance.now();
+    // shortcut: latency is input event → render() submitted on the CPU, not → photons on screen; real motion-to-photon needs an external camera
+    const inputLatency = pendingInput === null ? null : t - pendingInput;
+    pendingInput = null;
+    if (recording) recorder.add({ t, dt, cpu: t - t0, inputLatency, pose: { ...pose }, splats: mesh?.packedSplats?.numSplats ?? 0, mode: "client" });
+    hudFrames++; hudCpu += t - t0;
+    if (inputLatency !== null) hudLatency = inputLatency;
+  }
 
-  hudFrames++; hudCpu += t - t0;
-  if (inputLatency !== null) hudLatency = inputLatency;
   if (now - hudStart >= 500) {
-    hud.textContent = `${(hudFrames * 1000 / (now - hudStart)).toFixed(0)} FPS · CPU ${(hudCpu / hudFrames).toFixed(1)} ms · input→frame ${hudLatency.toFixed(1)} ms${recording ? ` · REC ${recorder.samples.length}` : ""}`;
+    const fps = (hudFrames * 1000 / (now - hudStart)).toFixed(0);
+    const rec = recording ? ` · REC ${recorder.samples.length}` : "";
+    const f = (v: number | null) => (v === null ? "—" : v.toFixed(1));
+    hud.textContent = serverMode
+      ? `SERVER ${fps} FPS · RTT ${hudRtt.toFixed(0)} ms (сеть ${f(hudNet)}, GPU ${f(hudGpu)}) · input→кадр ${hudLatency.toFixed(0)} ms${remote.lastError ? " · ОШИБКА: " + remote.lastError.slice(0, 60) : ""}${rec}`
+      : `CLIENT ${fps} FPS · CPU ${(hudCpu / Math.max(1, hudFrames)).toFixed(1)} ms · input→frame ${hudLatency.toFixed(1)} ms${rec}`;
     hudFrames = 0; hudCpu = 0; hudStart = now;
     showPose();
   }
@@ -126,11 +225,14 @@ recBtn.onclick = () => {
   if (recording) { recorder.clear(); csvBtn.disabled = true; return; }
   csvBtn.disabled = !recorder.samples.length;
   const fmt = (s: ReturnType<Recorder["summary"]>) => s ? `среднее ${s.mean.toFixed(1)} · p50 ${s.p50.toFixed(1)} · p95 ${s.p95.toFixed(1)} мс (n=${s.n})` : "нет данных";
-  status.textContent = `Записано кадров: ${recorder.samples.length}\nкадр: ${fmt(recorder.summary("dt"))}\nCPU: ${fmt(recorder.summary("cpu"))}\nввод→кадр: ${fmt(recorder.summary("inputLatency"))}`;
+  const rows: [string, SummaryKey][] = serverMode
+    ? [["кадр", "dt"], ["поза→кадр", "poseLatency"], ["ввод→кадр", "inputLatency"], ["RTT", "rtt"], ["сеть", "net"], ["сервер", "server"], ["GPU-рендер", "gpuRender"], ["декод+вывод", "cpu"]]
+    : [["кадр", "dt"], ["CPU", "cpu"], ["ввод→кадр", "inputLatency"]];
+  status.textContent = `${serverMode ? "Сервер" : "Клиент"} · записано кадров: ${recorder.samples.length}\n` + rows.map(([n, k]) => `${n}: ${fmt(recorder.summary(k))}`).join("\n");
 };
 csvBtn.onclick = () => {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  download(new Blob([recorder.toCsv()], { type: "text/csv" }), `${fileName.replace(/\.\w+$/, "") || "scene"}_${stamp}.csv`);
+  download(new Blob([recorder.toCsv()], { type: "text/csv" }), `${fileName.replace(/\.\w+$/, "") || "scene"}_${serverMode ? "server" : "client"}_${stamp}.csv`);
 };
 
 function download(blob: Blob, name: string) {
@@ -152,7 +254,7 @@ function frame(min: THREE.Vector3, max: THREE.Vector3) {
   const box = new THREE.Box3(min, max).applyMatrix4(content.matrixWorld);
   const center = box.getCenter(new THREE.Vector3());
   const radius = box.getSize(new THREE.Vector3()).length() / 2 || 1;
-  lookAt(center.clone().add(new THREE.Vector3(0, radius * 0.3, radius * 1.5)), center);
+  if (!keepPose) lookAt(center.clone().add(new THREE.Vector3(0, radius * 0.3, radius * 1.5)), center);
   speed = radius * 0.5;
   camera.near = radius / 1000; camera.far = radius * 100;
   camera.updateProjectionMatrix();
@@ -160,7 +262,20 @@ function frame(min: THREE.Vector3, max: THREE.Vector3) {
 
 async function load(file: File) {
   status.textContent = `Читаю ${file.name}…`;
-  const buf = await file.arrayBuffer();
+  await loadBuffer(await file.arrayBuffer(), file.name);
+}
+
+// ?scene=<url> — сцена с бэкенда, напр. http://127.0.0.1:8000/processing-jobs/<job_id>/scene.ply
+async function loadUrl(url: string) {
+  status.textContent = `Скачиваю ${url}…`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText} — ${url}`);
+  const name = new URL(url, location.href).pathname.split("/").pop() || "scene.ply";
+  await loadBuffer(await res.arrayBuffer(), name);
+}
+
+async function loadBuffer(buf: ArrayBuffer, name: string) {
+  const file = { name };
   fileName = file.name;
   $("drop").hidden = true;
   ply = null;
@@ -248,3 +363,15 @@ view.ondrop = (e) => {
   const f = e.dataTransfer?.files[0];
   if (f) load(f).catch((err) => (status.textContent = `Ошибка: ${err.message}`));
 };
+
+// ?scene=<url> · ?render=<render-server url>&token=<token> (switches to server mode) · ?pose=x,y,z,yaw,pitch
+const params = new URLSearchParams(location.search);
+const sceneUrl = params.get("scene");
+if (sceneUrl) loadUrl(sceneUrl).catch((err) => (status.textContent = `Ошибка: ${err.message}`));
+const p0 = params.get("pose")?.split(",").map(Number);
+if (p0?.length === 5 && p0.every(Number.isFinite)) { [pose.x, pose.y, pose.z, pose.yaw, pose.pitch] = p0; keepPose = true; }
+if (params.get("render")) {
+  srvUrl.value = params.get("render")!;
+  srvToken.value = params.get("token") ?? "";
+  setMode("server");
+}

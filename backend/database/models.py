@@ -94,7 +94,7 @@ class ProcessingJob(Base):
     provider: Mapped[str] = mapped_column(
         String(32),
         nullable=False,
-        default="Google_collab"
+        default="Google_colab"
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

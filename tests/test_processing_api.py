@@ -143,3 +143,71 @@ def test_download_nonexistent_job(api):
     )
 
     assert response.status_code == 404
+
+
+def write_result(tmp_path, project_id, job_id, files):
+    result_directory = tmp_path / project_id / "result" / job_id
+    result_directory.mkdir(parents=True)
+    with ZipFile(result_directory / "result.zip", "w") as archive:
+        for name, data in files.items():
+            archive.writestr(name, data)
+    return result_directory
+
+
+def test_download_scene_from_result(api):
+    client, engine, tmp_path = api
+    job_id, project_id = create_job(engine, completed=True)
+    result_directory = write_result(
+        tmp_path, project_id, job_id,
+        {"metadata.json": "{}", "expA_n112_30k/point_cloud.ply": b"ply\nfake"},
+    )
+
+    response = client.get(f"/processing-jobs/{job_id}/scene.ply")
+
+    assert response.status_code == 200
+    assert response.content == b"ply\nfake"
+    assert (result_directory / "scene.ply").read_bytes() == b"ply\nfake"
+
+    # druhá požiadavka ide z vybaleného súboru, aj keď archív zmizne
+    (result_directory / "result.zip").unlink()
+    assert client.get(f"/processing-jobs/{job_id}/scene.ply").content == b"ply\nfake"
+
+
+def test_download_scene_missing_ply(api):
+    client, engine, tmp_path = api
+    job_id, project_id = create_job(engine, completed=True)
+    write_result(tmp_path, project_id, job_id, {"metadata.json": "{}"})
+
+    response = client.get(f"/processing-jobs/{job_id}/scene.ply")
+
+    assert response.status_code == 404
+    assert "point_cloud.ply" in response.json()["detail"]
+
+
+def test_download_scene_before_completion(api):
+    client, engine, _ = api
+    job_id, _ = create_job(engine)
+
+    assert client.get(f"/processing-jobs/{job_id}/scene.ply").status_code == 409
+
+
+def test_download_scene_without_archive(api):
+    client, engine, _ = api
+    job_id, _ = create_job(engine, completed=True)
+
+    response = client.get(f"/processing-jobs/{job_id}/scene.ply")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Result archive not found"
+
+
+def test_cors_allows_viewer_origin(api):
+    client, engine, _ = api
+    job_id, _ = create_job(engine, completed=True)
+
+    response = client.get(
+        f"/processing-jobs/{job_id}",
+        headers={"Origin": "http://localhost:5173"},
+    )
+
+    assert response.headers["access-control-allow-origin"] == "http://localhost:5173"

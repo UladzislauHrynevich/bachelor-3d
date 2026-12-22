@@ -16,7 +16,7 @@ def test_upload_result(tmp_path, monkeypatch):
         "filename": "result.zip",
     }
 
-    def fake_post(url, files, timeout):
+    def fake_post(url, files, timeout, headers=None):
         assert url.endswith(
             "/processing-jobs/test-job/result"
         )
