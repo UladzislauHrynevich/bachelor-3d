@@ -40,6 +40,14 @@ def run_command(command: list[str], log_path: Path, env: dict | None = None) -> 
         raise subprocess.CalledProcessError(code, command)
 
 
+def gpu_option(command: str, old: str, new: str) -> str:
+    """COLMAP 3.13 renamed SiftExtraction/SiftMatching.use_gpu to
+    FeatureExtraction/FeatureMatching.use_gpu and rejects the old names."""
+    # the pipeline itself uses pycolmap (gpu/colmap_reference.py); this is for COLMAP CLI calls
+    result = subprocess.run(["colmap", command, "-h"], capture_output=True, text=True)
+    return new if new in result.stdout + result.stderr else old
+
+
 def best_model(colmap_directory: Path) -> Path:
     """Model COLMAP s najviac registrovanými snímkami (pri rozpade scény ich môže byť viac)."""
     run = json.loads((colmap_directory / "colmap_run.json").read_text())
