@@ -62,7 +62,7 @@ WORKER_TOKEN=<случайная строка> uvicorn backend.main:app      # �
 cloudflared tunnel --url http://localhost:8000                 # публичный адрес бэкенда
 
 # в ноутбуке Kaggle (GPU, Internet on), из корня репозитория
-pip install gsplat==1.5.3 pycolmap==4.2.1 httpx
+pip install gsplat==1.5.3 pycolmap-cuda12==4.2.1 httpx
 BACKEND_URL=https://<туннель>.trycloudflare.com WORKER_TOKEN=<та же строка> \
 WORKER_PIPELINE=3dgs python -m backend.worker.worker
 ```
@@ -74,6 +74,8 @@ WORKER_PIPELINE=3dgs python -m backend.worker.worker
 | `BACKEND_URL`, `WORKER_WORKSPACE` | воркер | адрес бэкенда, рабочая папка |
 | `WORKER_PIPELINE` | воркер | `test` (по умолчанию) — только `metadata.json`; `3dgs` — `backend/worker/pipeline.py`: `gpu/colmap_reference.py` → самая большая модель → `gpu/train_3dgs.py` |
 | `TRAIN_STEPS`, `TRAIN_DOWNSCALE` | воркер | 30000 и 4 — как в экспериментах |
+
+Готовый ноутбук для Colab: `gpu/colab_worker.ipynb`. Архив больше 50 МБ воркер отправляет частями (`POST /processing-jobs/{id}/result/parts`), потому что туннель Cloudflare не пропускает запросы больше 100 МБ.
 
 `result.zip` при `3dgs`: `point_cloud.ply`, `metrics.json`, `renders/*.png`, `colmap_run.json`, `logs/colmap.log`, `logs/train.log`.
 
