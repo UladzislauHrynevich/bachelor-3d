@@ -12,7 +12,7 @@
 
 `pytest.ini` ограничивает сбор папкой `tests/` (иначе pytest пытается импортировать `gpu/smoke_test.py`, которому нужен torch).
 
-Последний прогон: **89 passed** (2026-12-22; новые: `test_image_storage.py` — имя файла с исходным именем фото, тест `frames.json` в `test_video_upload.py`). Ранее: **86 passed** (2026-12-16; новые: `test_review_fixes.py` — исправления из ревью, `test_eval_seeds.py`, `test_worker_pipeline.py`, плюс тесты `scene.ply`/CORS и скачивания сцены). Ранее: **64 passed** (2026-12-15, чистый venv из `requirements.txt`, без `.env`; Python 3.13, fastapi 0.168.1, sqlalchemy 2.0.59). Ранее: **64 passed** (2026-12-04, после добавления `test_render_server.py`). Ранее: **52 passed** (2026-11-25, после `test_splits.py`). Ранее: **47 passed** (2026-11-25, Python 3.14, fastapi 0.141.1, sqlalchemy 2.0.54, pytest 9.1.1, Arch Linux).
+Последний прогон: **91 passed** (2026-12-22; `test_splits_expf.py` — наборы серии F). Ранее: **89 passed** (2026-12-22; новые: `test_image_storage.py` — имя файла с исходным именем фото, тест `frames.json` в `test_video_upload.py`). Ранее: **86 passed** (2026-12-16; новые: `test_review_fixes.py` — исправления из ревью, `test_eval_seeds.py`, `test_worker_pipeline.py`, плюс тесты `scene.ply`/CORS и скачивания сцены). Ранее: **64 passed** (2026-12-15, чистый venv из `requirements.txt`, без `.env`; Python 3.13, fastapi 0.168.1, sqlalchemy 2.0.59). Ранее: **64 passed** (2026-12-04, после добавления `test_render_server.py`). Ранее: **52 passed** (2026-11-25, после `test_splits.py`). Ранее: **47 passed** (2026-11-25, Python 3.14, fastapi 0.141.1, sqlalchemy 2.0.54, pytest 9.1.1, Arch Linux).
 
 ## Как устроено тестовое окружение
 
