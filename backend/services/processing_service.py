@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 import os
 from pathlib import Path
 import shutil
+from zipfile import is_zipfile
 from fastapi import UploadFile
 
 from backend.project_manager import get_project_directory
@@ -224,6 +225,58 @@ def save_processing_result(
         archive_path.unlink(missing_ok=True)
         raise
 
+    return archive_path
+
+
+def save_processing_result_part(
+    db: Session,
+    job_id: UUID,
+    part: UploadFile,
+    index: int,
+    total: int,
+) -> Path | None:
+    """Uloží jednu časť result.zip; po poslednej časti ich spojí a vráti cestu k archívu.
+
+    Časti sa posielajú v poradí. Opakovaná časť prepíše predošlú, preto je bezpečné ju poslať znova.
+    """
+    job = db.get(ProcessingJob, job_id)
+
+    if job is None:
+        raise ValueError(f"Processing job {job_id} not found")
+    if job.status != "processing":
+        raise ValueError("Only processing jobs can upload results")
+    if index >= total:
+        raise ValueError("Part index out of range")
+
+    result_directory = _result_directory(job)
+    archive_path = result_directory / "result.zip"
+    if archive_path.exists():
+        if index == total - 1:  # odpoveď na poslednú časť sa stratila v sieti, worker ju posiela znova
+            return archive_path
+        raise ValueError("Result already uploaded")
+
+    parts_directory = result_directory / "parts"
+    parts_directory.mkdir(parents=True, exist_ok=True)
+    with (parts_directory / f"{index:05d}").open("wb") as f:
+        shutil.copyfileobj(part.file, f)
+
+    if index < total - 1:
+        return None
+
+    parts = [parts_directory / f"{i:05d}" for i in range(total)]
+    if not all(p.is_file() for p in parts):
+        raise ValueError("Some result parts are missing")
+
+    tmp_path = result_directory / ".result.zip.tmp"
+    with tmp_path.open("wb") as out:
+        for path in parts:
+            with path.open("rb") as f:
+                shutil.copyfileobj(f, out)
+    if not is_zipfile(tmp_path):
+        tmp_path.unlink()
+        raise ValueError("Assembled result is not a valid ZIP")
+    tmp_path.replace(archive_path)
+    shutil.rmtree(parts_directory, ignore_errors=True)
     return archive_path
 
 

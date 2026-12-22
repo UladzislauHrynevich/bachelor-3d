@@ -2,7 +2,7 @@ import shutil
 from uuid import UUID, uuid4
 from zipfile import BadZipFile, ZipFile
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
@@ -19,6 +19,7 @@ from backend.services.processing_service import (
     fail_processing_job,
     retry_processing_job,
     save_processing_result,
+    save_processing_result_part,
 )
 
 router = APIRouter()
@@ -194,6 +195,27 @@ def upload_processing_result(
         "job_id": str(job_id),
         "status": "uploaded",
         "filename": archive_path.name
+    }
+
+
+@router.post("/processing-jobs/{job_id}/result/parts", dependencies=[Depends(require_worker_token)])
+def upload_processing_result_part(
+    job_id: UUID,
+    index: int = Query(ge=0),
+    total: int = Query(ge=1, le=1000),
+    part: UploadFile = File(...),
+    db: Session = Depends(get_db)
+):
+    """Časť veľkého result.zip (tunel Cloudflare neprepustí požiadavku nad 100 MB)."""
+    try:
+        archive_path = save_processing_result_part(db, job_id, part, index, total)
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+    return {
+        "job_id": str(job_id),
+        "status": "uploaded" if archive_path else "partial",
+        "part": index,
     }
 
 
