@@ -341,6 +341,10 @@ def extract_frames(project_id, video_id, session_factory=None) -> dict:
                 "timestamp_s": round(frame_index / fps, 6) if fps else None,
             })
 
+        # frames.json before the commit: a failed write must not leave DB rows
+        # pointing to frames that the error handler deletes
+        write_json_atomic(video_directory / "frames.json", frames)
+
         with session_factory() as db:
             try:
                 for path in moved_frames:
@@ -354,8 +358,8 @@ def extract_frames(project_id, video_id, session_factory=None) -> dict:
             except Exception:
                 db.rollback()
                 raise
+        moved_frames = []  # committed: the frames now belong to the project
 
-        write_json_atomic(video_directory / "frames.json", frames)
         return update_video_metadata(
             project_id, video_id,
             status="done", extracted_frame_count=len(frames), error=None,
@@ -365,6 +369,8 @@ def extract_frames(project_id, video_id, session_factory=None) -> dict:
         for path in moved_frames:
             if path.exists():
                 path.unlink()
+        if moved_frames:
+            (video_directory / "frames.json").unlink(missing_ok=True)
         if isinstance(error, subprocess.CalledProcessError):
             message = (error.stderr or "").strip()[-2000:] or str(error)
         else:
