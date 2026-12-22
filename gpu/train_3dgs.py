@@ -11,6 +11,10 @@ Použitie:
 
 - SPLITS_FILE + SPLIT_KEY (premenné prostredia): trénovacia podmnožina sa vezme zo súboru splits
   (napr. gpu/splits/south-building.json, kľúč "0.5") namiesto train_count; podmnožiny sú vnorené (séria B)
+- SEED, STRATEGY (premenné prostredia): seed a JSON s parametrami DefaultStrategy, napr. {"grow_grad2d": 0.0004}
+- OPACITY_RESET=1 (predvolené): reset nepriehľadnosti každých reset_every krokov ako v pôvodnom 3DGS.
+  gsplat 1.5.3 ho kvôli chybe v podmienke (`== 0 & step > 0`) nikdy nevykoná, preto ho robí tento skript.
+  OPACITY_RESET=0 zopakuje správanie sérií A–D (december 2026), ktoré bežali bez resetu
 - train/test: každý 8. snímok (podľa mena) je testovací a nepoužíva sa pri tréningu
 - výstup: point_cloud.ply (formát 3DGS), metrics.json, renders/*.png (test GT | render)
 """
@@ -28,8 +32,9 @@ import torch.nn.functional as F
 from PIL import Image
 from gsplat import rasterization
 from gsplat.strategy import DefaultStrategy
+from gsplat.strategy.ops import reset_opa
 
-SEED = 0
+SEED = int(os.environ.get("SEED", "0"))
 C0 = 0.28209479177387814
 
 
@@ -143,7 +148,9 @@ def main(sparse_dir, images_dir, out_dir, steps=7000, downscale=4, do_undistort=
     if do_undistort:
         t0 = time.perf_counter()
         try:
-            sparse_dir, images_dir = undistort(sparse_dir, images_dir, "/kaggle/temp/undistorted")
+            # mimo Kaggle neexistuje /kaggle/temp → narovnanie by zlyhalo a tréning by išiel bez neho
+            work = os.environ.get("UNDISTORT_DIR") or ("/kaggle/temp/undistorted" if os.path.isdir("/kaggle") else "/tmp/undistorted")
+            sparse_dir, images_dir = undistort(sparse_dir, images_dir, work)
             undistorted = True
         except Exception as e:  # pokračuj bez narovnania, ale zaznamenaj to
             undistort_error = repr(e)
@@ -203,7 +210,7 @@ def main(sparse_dir, images_dir, out_dir, steps=7000, downscale=4, do_undistort=
                   for k, lr in lrs.items()}
     means_sched = torch.optim.lr_scheduler.ExponentialLR(optimizers["means"], gamma=0.01 ** (1.0 / steps))
 
-    strategy = DefaultStrategy(verbose=False)
+    strategy = DefaultStrategy(verbose=False, **json.loads(os.environ.get("STRATEGY") or "{}"))
     strategy.check_sanity(params, optimizers)
     state = strategy.initialize_state(scene_scale=scene_scale)
     window = gaussian_window(device=dev)
@@ -230,6 +237,8 @@ def main(sparse_dir, images_dir, out_dir, steps=7000, downscale=4, do_undistort=
     torch.cuda.synchronize()
     t_train0 = time.perf_counter()
     rng = np.random.default_rng(SEED)
+    opacity_reset = os.environ.get("OPACITY_RESET", "1") == "1"
+    reset_steps = []
     for step in range(steps):
         d = train[rng.integers(len(train))]
         sh_deg = min(step // 1000, sh_degree)
@@ -241,6 +250,9 @@ def main(sparse_dir, images_dir, out_dir, steps=7000, downscale=4, do_undistort=
         loss = 0.8 * l1 + 0.2 * (1 - s)
         loss.backward()
         strategy.step_post_backward(params, optimizers, state, step, info, packed=False)
+        if opacity_reset and 0 < step < strategy.refine_stop_iter and step % strategy.reset_every == 0:
+            reset_opa(params, optimizers, state, value=strategy.prune_opa * 2.0)
+            reset_steps.append(step)
         for opt in optimizers.values():
             opt.step()
             opt.zero_grad(set_to_none=True)
@@ -264,9 +276,16 @@ def main(sparse_dir, images_dir, out_dir, steps=7000, downscale=4, do_undistort=
             pair = torch.cat([gt, img], 1).mul(255).byte().cpu().numpy()
             Image.fromarray(pair).save(out_dir / "renders" / f"{Path(d['name']).stem}.png")
 
+    # PSNR na trénovacích pohľadoch: rozdiel oproti testu ukazuje mieru preučenia
+    train_psnrs = []
+    with torch.no_grad():
+        for d in train:
+            mse = ((render(d, sh_degree)[0] - d["image"].float() / 255.0) ** 2).mean().item()
+            train_psnrs.append(10 * math.log10(1.0 / max(mse, 1e-10)))
+
     save_ply(out_dir / "point_cloud.ply", params)
     metrics = {
-        "seed": SEED, "steps": steps, "downscale": downscale,
+        "seed": SEED, "strategy": os.environ.get("STRATEGY", ""), "steps": steps, "downscale": downscale,
         "split_file": split_file, "split_key": split_key,
         "resolution": [int(items[0]["image"].shape[1]), int(items[0]["image"].shape[0])],
         "camera_model": items[0]["model"], "undistorted": undistorted, "undistort_error": undistort_error,
@@ -279,6 +298,8 @@ def main(sparse_dir, images_dir, out_dir, steps=7000, downscale=4, do_undistort=
         "init_points": int(n), "init_points_total_colmap": int(points_all),
         "init_filter": ">=2 train-image observations", "final_gaussians": int(params["means"].shape[0]),
         "scene_scale": scene_scale,
+        "opacity_reset": opacity_reset, "opacity_reset_steps": reset_steps,
+        "psnr_train": round(float(np.mean(train_psnrs)), 3),
         "psnr_test": round(float(np.mean(psnrs)), 3), "ssim_test": round(float(np.mean(ssims)), 4),
         "time_load_s": round(t_load, 1), "time_train_s": round(t_train, 1),
         "peak_vram_mb": round(torch.cuda.max_memory_allocated() / 2 ** 20, 1),

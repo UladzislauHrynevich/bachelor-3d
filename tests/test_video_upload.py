@@ -301,6 +301,24 @@ def test_ffmpeg_failure_rolls_back(api, test_video, monkeypatch):
         assert db.scalars(select(ProjectImage)).all() == []
 
 
+def test_frames_json_failure_leaves_no_images(api, test_video, monkeypatch):
+    client, engine, tmp_path = api
+    project_id = create_project(engine, tmp_path)
+    write_json = video_service.write_json_atomic
+
+    def failing_write(path, data):
+        if path.name == "frames.json":
+            raise OSError("disk full")
+        write_json(path, data)
+
+    monkeypatch.setattr(video_service, "write_json_atomic", failing_write)
+    video_id = upload(client, project_id, test_video, 10).json()["video_id"]
+
+    assert client.get(f"/projects/{project_id}/videos/{video_id}").json()["status"] == "failed"
+    with Session(engine) as session:
+        assert session.scalars(select(ProjectImage)).all() == []
+
+
 def test_extracted_frames_are_the_selected_frames(api, test_video, tmp_path):
     """Compare extracted JPEGs with frames decoded directly by index."""
     client, engine, _ = api

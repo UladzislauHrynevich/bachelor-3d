@@ -1,18 +1,27 @@
-
 from pathlib import Path
-import zipfile
 import json
+import os
+import zipfile
 
 import httpx
 
 
-BACKEND_URL = "http://127.0.0.1:8000"
-WORKSPACE = Path("worker_data")
+# Na Kaggli/Colabe nastav BACKEND_URL na verejnú adresu backendu (napr. tunel).
+BACKEND_URL = os.getenv("BACKEND_URL", "http://127.0.0.1:8000").rstrip("/")
+WORKSPACE = Path(os.getenv("WORKER_WORKSPACE", "worker_data"))
+# Vstupný ZIP so stovkami snímok sa cez tunel sťahuje aj minúty; predvolený timeout httpx je 5 s.
+TRANSFER_TIMEOUT = httpx.Timeout(30.0, read=600.0, write=600.0)
+# "test" = len metadata.json (bez GPU, na skúšku celej cesty), "3dgs" = COLMAP + tréning (pipeline.py)
+PIPELINE = os.getenv("WORKER_PIPELINE", "test")
+# Rovnaký token ako WORKER_TOKEN na backende (ak je tam nastavený).
+HEADERS = {"Authorization": f"Bearer {os.environ['WORKER_TOKEN']}"} if os.getenv("WORKER_TOKEN") else {}
 
 
 def claim_job():
     response = httpx.post(
-        f"{BACKEND_URL}/processing-jobs/claim"
+        f"{BACKEND_URL}/processing-jobs/claim",
+        headers=HEADERS,
+        timeout=30.0,
     )
 
     response.raise_for_status()
@@ -23,13 +32,17 @@ def claim_job():
 
 
 def download_input(project_id: str, destination: Path):
-    response = httpx.get(
-        f"{BACKEND_URL}/projects/{project_id}/input"
-    )
-
-    response.raise_for_status()
-
-    destination.write_bytes(response.content)
+    # streamovanie na disk: celý ZIP sa nedrží v pamäti
+    with httpx.stream(
+        "GET",
+        f"{BACKEND_URL}/projects/{project_id}/input",
+        headers=HEADERS,
+        timeout=TRANSFER_TIMEOUT,
+    ) as response:
+        response.raise_for_status()
+        with destination.open("wb") as file:
+            for chunk in response.iter_bytes():
+                file.write(chunk)
 
 
 def extract_input(archive: Path, destination: Path):
@@ -53,7 +66,8 @@ def upload_result(job_id: str, archive_path: Path):
                     "application/zip"
                 )
             },
-            timeout=120.0
+            headers=HEADERS,
+            timeout=TRANSFER_TIMEOUT
         )
 
     response.raise_for_status()
@@ -85,12 +99,15 @@ def process_next_job():
 
         print("Input downloaded and extracted")
 
-        result_archive = create_test_result(
-            input_directory,
-            job_directory,
-        )
+        if PIPELINE == "3dgs":
+            from backend.worker.pipeline import run_pipeline
+            result_archive = run_pipeline(input_directory, job_directory)
+        elif PIPELINE == "test":
+            result_archive = create_test_result(input_directory, job_directory)
+        else:
+            raise ValueError(f"Unknown WORKER_PIPELINE: {PIPELINE}")
 
-        print(f"Test result created: {result_archive}")
+        print(f"Result created ({PIPELINE}): {result_archive}")
 
         upload_response = upload_result(job_id, result_archive)
         print(f"Result uploaded: {upload_response}")
@@ -149,6 +166,7 @@ def update_job_status(job_id: str, status: str):
 
     response = httpx.post(
         f"{BACKEND_URL}/processing-jobs/{job_id}/{status}",
+        headers=HEADERS,
         timeout=30.0,
     )
     response.raise_for_status()

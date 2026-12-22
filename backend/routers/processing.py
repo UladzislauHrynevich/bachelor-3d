@@ -1,13 +1,17 @@
-from uuid import UUID
+import shutil
+from uuid import UUID, uuid4
+from zipfile import BadZipFile, ZipFile
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from backend.database.database import get_db
+from backend.security import require_worker_token
 from backend.database.models import ProcessingJob
 from backend.project_manager import get_project_directory
 from backend.services.project_service import get_project
+from backend.services import video_service
 from backend.services.processing_service import (
     create_processing_job,
     claim_next_pending_job,
@@ -38,6 +42,14 @@ def process_project(
             detail="Project has no images"
         )
 
+    # snímky z videa pribúdajú v pozadí; úloha spustená počas extrakcie by dostala neúplný vstup
+    busy = video_service.videos_in_progress(project_id)
+    if busy:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Frame extraction still running for video(s): {', '.join(busy)}"
+        )
+
     job = create_processing_job(
         db=db,
         project_id=project_id
@@ -52,7 +64,7 @@ def process_project(
     }
 
 
-@router.post("/processing-jobs/claim")
+@router.post("/processing-jobs/claim", dependencies=[Depends(require_worker_token)])
 def claim_processing_job(
     db: Session = Depends(get_db)
 ):
@@ -73,12 +85,18 @@ def claim_processing_job(
     }
 
 
-@router.post("/processing-jobs/{job_id}/complete")
+@router.post("/processing-jobs/{job_id}/complete", dependencies=[Depends(require_worker_token)])
 def complete_job(
     job_id: UUID,
     db: Session = Depends(get_db)
 ):
-    job = complete_processing_job(db, job_id)
+    try:
+        job = complete_processing_job(db, job_id)
+    except ValueError as e:
+        raise HTTPException(
+            status_code=409,
+            detail=str(e)
+        )
 
     if job is None:
         raise HTTPException(
@@ -94,7 +112,7 @@ def complete_job(
     }
 
 
-@router.post("/processing-jobs/{job_id}/fail")
+@router.post("/processing-jobs/{job_id}/fail", dependencies=[Depends(require_worker_token)])
 def fail_job(
     job_id: UUID,
     db: Session = Depends(get_db)
@@ -148,7 +166,7 @@ def retry_job(
     }
 
 
-@router.post("/processing-jobs/{job_id}/result")
+@router.post("/processing-jobs/{job_id}/result", dependencies=[Depends(require_worker_token)])
 def upload_processing_result(
     job_id: UUID,
     archive: UploadFile = File(...),
@@ -241,3 +259,59 @@ def download_processing_result(
         media_type="application/zip",
     )
 
+
+
+SCENE_NAME = "point_cloud.ply"
+
+
+@router.get("/processing-jobs/{job_id}/scene.ply")
+def download_processing_scene(
+    job_id: UUID,
+    db: Session = Depends(get_db),
+):
+    """Natrénovaná scéna 3DGS (point_cloud.ply) z result.zip — pre viewer a render server.
+
+    Pri prvej požiadavke sa súbor vybalí vedľa archívu (scene.ply), ďalej sa posiela z disku.
+    """
+    job = db.get(ProcessingJob, job_id)
+
+    if job is None:
+        raise HTTPException(status_code=404, detail="Processing job not found")
+
+    if job.status != "completed":
+        raise HTTPException(status_code=409, detail="Processing job is not completed")
+
+    result_directory = get_project_directory(job.project_id) / "result" / str(job.id)
+    scene_path = result_directory / "scene.ply"
+
+    if not scene_path.is_file():
+        archive_path = result_directory / "result.zip"
+
+        if not archive_path.is_file():
+            raise HTTPException(status_code=404, detail="Result archive not found")
+
+        try:
+            with ZipFile(archive_path) as archive:
+                members = [
+                    name for name in archive.namelist()
+                    if name.rsplit("/", 1)[-1] == SCENE_NAME
+                ]
+                if not members:
+                    raise HTTPException(
+                        status_code=404,
+                        detail=f"{SCENE_NAME} not found in result archive",
+                    )
+                # najplytší výskyt, ak je v archíve viac kópií
+                member = min(members, key=lambda name: name.count("/"))
+                tmp_path = scene_path.with_name(f".scene.{uuid4().hex}.ply.tmp")  # dve súbežné požiadavky si neprepíšu súbor
+                with archive.open(member) as src, tmp_path.open("wb") as dst:
+                    shutil.copyfileobj(src, dst)
+                tmp_path.replace(scene_path)
+        except BadZipFile:
+            raise HTTPException(status_code=422, detail="Result archive is not a valid ZIP")
+
+    return FileResponse(
+        path=scene_path,
+        filename="scene.ply",
+        media_type="application/octet-stream",
+    )
