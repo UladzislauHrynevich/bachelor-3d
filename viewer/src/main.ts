@@ -3,6 +3,7 @@ import { SparkRenderer, SplatMesh } from "@sparkjsdev/spark";
 import { parsePly, filterPly, bounds, type Ply, type Filter } from "./ply";
 import { Recorder, type Pose, type SummaryKey } from "./metrics";
 import { RemoteView, orbitPose, type Orbit, type RenderParams } from "./remote";
+import { rollScene } from "./tilt";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const view = $("view"), status = $("status"), edit = $<HTMLFieldSetElement>("edit"), hud = $("hud");
@@ -20,7 +21,9 @@ scene.add(new SparkRenderer({ renderer }));
 
 // INRIA/COLMAP splats are Y-down: flip the whole content group, box helper included, so the box stays in file coords
 const content = new THREE.Group();
-content.quaternion.set(1, 0, 0, 0);
+const FLIP = new THREE.Quaternion(1, 0, 0, 0);
+let tilt = new THREE.Quaternion(); // user levelling on top of the flip, see tilt.ts
+content.quaternion.copy(FLIP);
 scene.add(content);
 const boxHelper = new THREE.Box3Helper(new THREE.Box3(), 0xffaa00);
 content.add(boxHelper);
@@ -73,7 +76,7 @@ view.addEventListener("pointermove", (e) => {
   noteInput(e);
 });
 addEventListener("keydown", (e) => {
-  if (e.target instanceof HTMLInputElement) return;
+  if (e.target instanceof HTMLInputElement || e.ctrlKey || e.metaKey) return;
   if (!e.repeat) noteInput(e);
   if (e.code === "Equal" || e.code === "NumpadAdd") speed *= 1.5;
   if (e.code === "Minus" || e.code === "NumpadSubtract") speed /= 1.5;
@@ -82,7 +85,39 @@ addEventListener("keydown", (e) => {
 addEventListener("keyup", (e) => keys.delete(e.code));
 addEventListener("blur", () => keys.clear());
 
+// ---- horizon levelling (client mode only: the render server does not know the tilt) ----
+const tiltKey = () => `tilt:${fileName}`;
+function setTilt(q: THREE.Quaternion, pos: THREE.Vector3) {
+  tilt = q;
+  content.quaternion.copy(tilt).multiply(FLIP);
+  content.updateMatrixWorld();
+  [pose.x, pose.y, pose.z] = pos.toArray();
+}
+function roll(deg: number) {
+  const next = rollScene(tilt, new THREE.Vector3(pose.x, pose.y, pose.z), pose.yaw, deg);
+  setTilt(next.tilt, next.pos);
+}
+function resetTilt() {
+  setTilt(new THREE.Quaternion(), new THREE.Vector3(pose.x, pose.y, pose.z).applyQuaternion(tilt.clone().invert()));
+}
+function saveTilt() { try { localStorage.setItem(tiltKey(), JSON.stringify(tilt.toArray())); } catch { /* storage blocked: tilt lasts until reload */ } }
+function restoreTilt() {
+  resetTilt();
+  if (serverMode) return;
+  try {
+    const q = JSON.parse(localStorage.getItem(tiltKey()) ?? "null");
+    if (Array.isArray(q) && q.length === 4 && q.every(Number.isFinite)) {
+      const t = new THREE.Quaternion().fromArray(q).normalize();
+      setTilt(t, new THREE.Vector3(pose.x, pose.y, pose.z).applyQuaternion(t));
+    }
+  } catch { /* no saved tilt */ }
+}
+addEventListener("keyup", (e) => { if (e.code === "KeyZ" || e.code === "KeyC") saveTilt(); });
+$("tilt-reset").onclick = () => { resetTilt(); saveTilt(); };
+
 function move(dtSec: number) {
+  const z = (keys.has("KeyC") ? 1 : 0) - (keys.has("KeyZ") ? 1 : 0);
+  if (z && !serverMode) roll(z * 15 * dtSec * (keys.has("ShiftLeft") ? 3 : 1));
   const f = (keys.has("KeyW") ? 1 : 0) - (keys.has("KeyS") ? 1 : 0);
   const r = (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0);
   const u = (keys.has("KeyE") ? 1 : 0) - (keys.has("KeyQ") ? 1 : 0);
@@ -120,6 +155,7 @@ function remoteParams(): RenderParams {
 
 function setMode(m: string) {
   serverMode = m === "server";
+  if (serverMode) resetTilt();
   modeSel.value = serverMode ? "server" : "client";
   remoteCanvas.hidden = !serverMode;
   if (serverMode) $("drop").hidden = true; // the scene lives on the server, no local file needed
@@ -291,6 +327,7 @@ async function loadBuffer(buf: ArrayBuffer, name: string) {
     status.textContent = `PLY не редактируется: ${(e as Error).message}. Только просмотр.`;
   }
   await show(new Uint8Array(buf), file.name);
+  restoreTilt();
   content.updateMatrixWorld();
   if (ply) {
     frame(new THREE.Vector3(...full.min), new THREE.Vector3(...full.max));
