@@ -629,7 +629,7 @@ Analysis → Conclusions
 [x] 3DGS training and evaluation (PSNR, SSIM, LPIPS, time, peak VRAM)
 [x] Fixed test views and training subsets (uniform, nested)
 [x] Rendering server (gsplat, JPEG frames over HTTP), covered by tests;
-    not yet run on a real GPU
+    run on Kaggle T4 (speed without network: docs/expL.md)
 [x] Viewer: browser rendering and server mode, latency recording
 [x] Experiment series A, B, C, C seeds, D, E (38 models; PSNR per view in
     docs/data/psnr_per_view.csv)
