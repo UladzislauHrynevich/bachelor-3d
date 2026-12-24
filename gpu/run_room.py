@@ -8,7 +8,10 @@ behov série Y sú z logu notebooku expy-room-fixed-poses-fewer-frames (kód be�
 
 V, W: pôvodné pózy s nakloneným stolom (colmap/sparse/0), výsledky sa nepoužívajú ako konečné.
 X, Y: opravené pózy (gpu/room_poses.py, mask/sparse_default/0).
-Všetko: 30 000 krokov, zmenšenie 2, reset nepriehľadnosti zapnutý, test každá 8. registrovaná snímka. Podmnožiny
+T: ladenie nastavení na validačných pohľadoch (EVAL_SET=val), testovacie pohľady sa nevyhodnocujú.
+U:<kandidát>, napr. U:mcmc: víťaz série T na testovacích pohľadoch pri všetkých N, porovnáva sa so sériami X a Y.
+S:<kandidát>: ten istý víťaz na South Building pri N = všetky a 50, porovnáva sa so sériou E (DOWNSCALE=4).
+Všetko: 30 000 krokov, zmenšenie 2 (premenná DOWNSCALE), reset nepriehľadnosti zapnutý, test každá 8. registrovaná snímka. Podmnožiny
 N vyberá train_3dgs.py rovnomerne (np.linspace), 0 = všetky trénovacie snímky. LIMIT_H (hodiny, nepovinné):
 nový beh sa nezačne, ak by po ~1,4 h prekročil limit.
 """
@@ -37,23 +40,48 @@ SERIES = {
 }
 
 
+# Kandidáti série T. Limit MCMC je veľkosť modelu grow4 na všetkých snímkach (1,54 mil.), aby sa porovnávala metóda,
+# nie počet gaussiánov. Prah 0.0008 odporúča gsplat pre absgrad.
+CANDIDATES = {
+    "grow4": (GROW, {}),
+    "grow4reg": (GROW, {"OPACITY_REG": "0.01", "SCALE_REG": "0.01"}),
+    "absgrad": ('{"absgrad": true, "grow_grad2d": 0.0008}', {}),
+    "mcmc": ('{"cap_max": 1500000}', {"DENSIFY": "mcmc"}),
+}
+SERIES["T"] = [(f"expT_{c}_n{n or 'all'}_s0", 0, n, st, {**env, "EVAL_SET": "val"})
+               for n in (0, 50) for c, (st, env) in CANDIDATES.items()]
+
+
+def jobs_of(series):
+    kind, _, candidate = series.partition(":")
+    if kind not in ("U", "S"):
+        return list(SERIES[series])
+    strategy, env = CANDIDATES[candidate]
+    counts, seeds = ((0, 50, 150, 100), (0, 1)) if kind == "U" else ((0, 50), (0, 1, 2))
+    return [(f"exp{kind}_{candidate}_n{n or 'all'}_s{s}", s, n, strategy, env) for s in seeds for n in counts]
+
+
 def row(name, seed, strategy, m):
     """Riadok ROW| v logu, z ktorého sa robí vyhodnotenie."""
+    measured = m.get("eval_set", "test")
+    extra = [m["fog_share"], m["hole_share"], m["depth_error"], measured] if "fog_share" in m else []
     return "ROW|" + "|".join(map(str, [
-        name, seed, m["num_train"], strategy, m["psnr_test"], m["ssim_test"], m["psnr_train"], m["final_gaussians"],
+        name, seed, m["num_train"], strategy, m[f"psnr_{measured}"], m[f"ssim_{measured}"], m["psnr_train"], m["final_gaussians"],
         m["peak_vram_mb"], m["time_train_s"], m["undistorted"], m["opacity_reset_steps"],
-        ",".join(str(v["psnr"]) for v in m["per_view"])]))
+        ",".join(str(v["psnr"]) for v in m["per_view"]), *extra]))
 
 
-def train(sparse, images, out, gpu, name, seed, n, strategy="", steps=30000):
+def train(sparse, images, out, gpu, name, seed, n, strategy="", extra=None, steps=30000):
     env = {**os.environ, "OPACITY_RESET": "1", "MAX_JOBS": "4", "CUDA_VISIBLE_DEVICES": str(gpu), "SEED": str(seed)}
-    for k in ("SPLITS_FILE", "SPLIT_KEY", "STRATEGY"):
+    for k in ("SPLITS_FILE", "SPLIT_KEY", "STRATEGY", "DENSIFY", "EVAL_SET", "OPACITY_REG", "SCALE_REG"):
         env.pop(k, None)
+    env.update(extra or {})
     env.setdefault("UNDISTORT_DIR", str(out / "undistorted"))
     if strategy:
         env["STRATEGY"] = strategy
     with open(out / "logs" / f"{name}.log", "w") as log:
-        code = subprocess.run([sys.executable, str(TRAIN), str(sparse), str(images), str(out / name), str(steps), "2", "1", str(n)],
+        code = subprocess.run([sys.executable, str(TRAIN), str(sparse), str(images), str(out / name), str(steps),
+                               env.get("DOWNSCALE") or "2", "1", str(n)],
                               env=env, stdout=log, stderr=subprocess.STDOUT).returncode
     print(name, "exit", code, flush=True)
     if code == 0 and name != "warmup":
@@ -68,7 +96,7 @@ def main(series, sparse, images, out):
     # krátky beh skompiluje CUDA jadrá a narovná snímky raz pre obe karty
     if train(sparse, images, out, 0, "warmup", 0, 50, steps=100):
         sys.exit((out / "logs" / "warmup.log").read_text()[-3000:])
-    jobs, lock, failed = list(SERIES[series]), threading.Lock(), []
+    jobs, lock, failed = jobs_of(series), threading.Lock(), []
     print("JOBS", len(jobs), [j[0] for j in jobs], flush=True)
 
     def worker(gpu):
@@ -87,14 +115,14 @@ def main(series, sparse, images, out):
     threads = [threading.Thread(target=worker, args=(g,)) for g in (0, 1)]
     [t.start() for t in threads]
     [t.join() for t in threads]
-    if series in "XY":  # modely na prezeranie: os „hore“ podľa zvislice scény
+    if series[0] in "XYU":  # modely na prezeranie: os „hore“ podľa zvislice scény
         import numpy as np
 
         from room_level import between, level_ply, scene_up
 
         up, score = scene_up(sparse)
         print("UP", up.round(4), "score", round(score, 3), flush=True)
-        for name, *_ in SERIES[series]:
+        for name, *_ in jobs_of(series):
             if (ply := out / name / "point_cloud.ply").exists():
                 level_ply(ply, out / f"level_{name}.ply", between(up, np.array([0, -1., 0])))
     if failed:
