@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { SparkRenderer, SplatMesh } from "@sparkjsdev/spark";
 import { parsePly, filterPly, bounds, type Ply, type Filter } from "./ply";
 import { Recorder, type Pose, type SummaryKey } from "./metrics";
+import { routePose, routeSeconds, shiftLeft, novelty, type Route } from "./route";
 import { RemoteView, orbitPose, type Orbit, type RenderParams } from "./remote";
 import { rollScene } from "./tilt";
 
@@ -222,11 +223,64 @@ function stepOrbit(now: number) {
 }
 orbitBtn.onclick = () => startOrbit(performance.now());
 
+// ---- benchmark route: the path of the filming camera, at filming speed ----
+const routeBtn = $<HTMLButtonElement>("route");
+const routeShift = $<HTMLInputElement>("route-shift");
+let route: (Route & { start: number; shift: number }) | null = null;
+let filmed: Route | null = null; // loaded once: also gives the distance to the nearest filmed camera in the HUD
+const loadRoute = async () => {
+  if (filmed) return filmed;
+  const res = await fetch("routes/room.json");
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+  return (filmed = (await res.json()) as Route);
+};
+loadRoute().catch(() => { /* no route shipped: the button reports it */ });
+const onFilmedScene = () => !!filmed && !serverMode && !!mesh && new RegExp(filmed.scene).test(fileName);
+
+routeBtn.onclick = async () => {
+  if (route) return endRoute(); // second click stops early
+  if (orbit) return;
+  if (!serverMode && !mesh) { status.textContent = "Сначала загрузи сцену."; return; }
+  try {
+    const r = await loadRoute();
+    if (!serverMode && !onFilmedScene()) {
+      status.textContent = `Маршрут снят для другой сцены: ${r.name}. Файл должен называться ${r.scene}….ply`;
+      return;
+    }
+    if (recording) recBtn.click(); // the benchmark starts with an empty recording
+    route = { ...r, start: performance.now(), shift: Number(routeShift.value) || 0 };
+    recBtn.click();
+    orbitBtn.disabled = true;
+    routeBtn.textContent = "Стоп маршрут";
+  } catch (e) { status.textContent = `Маршрут не загрузился: ${(e as Error).message}`; }
+};
+function endRoute() {
+  route = null;
+  routeBtn.textContent = "Маршрут съёмки";
+  orbitBtn.disabled = false;
+  if (recording) recBtn.click();
+}
+function stepRoute(now: number) {
+  if (!route) return;
+  const t = (now - route.start) / 1000;
+  if (t >= routeSeconds(route)) return endRoute();
+  Object.assign(pose, shiftLeft(routePose(route, t), route.shift));
+}
+
+/** What the measurement was taken on: without it an FPS number cannot be compared. */
+function setup(): string {
+  const gl = renderer.getContext(), ext = gl.getExtension("WEBGL_debug_renderer_info");
+  const size = serverMode ? `${remoteCanvas.width}×${remoteCanvas.height}` : `${renderer.domElement.width}×${renderer.domElement.height}`;
+  const gpu = serverMode ? "GPU сервера" : String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+  const n = serverMode ? "" : ` · ${(mesh?.packedSplats?.numSplats ?? 0).toLocaleString()} сплатов`;
+  return `${size}${n}\n${gpu}`;
+}
+
 let hudRtt = 0, hudNet: number | null = null, hudGpu: number | null = null;
 renderer.setAnimationLoop((now: number) => {
   const dt = lastFrame ? now - lastFrame : 0;
   lastFrame = now;
-  if (orbit) stepOrbit(now); else move(dt / 1000);
+  if (orbit) stepOrbit(now); else if (route) stepRoute(now); else move(dt / 1000);
   applyPose();
   if (serverMode) {
     remote.tick(pose, remoteParams(), now, pendingInput);
@@ -249,7 +303,7 @@ renderer.setAnimationLoop((now: number) => {
     const f = (v: number | null) => (v === null ? "—" : v.toFixed(1));
     hud.textContent = serverMode
       ? `SERVER ${fps} FPS · RTT ${hudRtt.toFixed(0)} ms (сеть ${f(hudNet)}, GPU ${f(hudGpu)}) · input→кадр ${hudLatency.toFixed(0)} ms${remote.lastError ? " · ОШИБКА: " + remote.lastError.slice(0, 60) : ""}${rec}`
-      : `CLIENT ${fps} FPS · CPU ${(hudCpu / Math.max(1, hudFrames)).toFixed(1)} ms · input→frame ${hudLatency.toFixed(1)} ms${rec}`;
+      : `CLIENT ${fps} FPS · CPU ${(hudCpu / Math.max(1, hudFrames)).toFixed(1)} ms · input→frame ${hudLatency.toFixed(1)} ms${onFilmedScene() ? ` · до камеры съёмки ${novelty(filmed!, pose).toFixed(2)}` : ""}${rec}`;
     hudFrames = 0; hudCpu = 0; hudStart = now;
     showPose();
   }
@@ -261,10 +315,11 @@ recBtn.onclick = () => {
   if (recording) { recorder.clear(); csvBtn.disabled = true; return; }
   csvBtn.disabled = !recorder.samples.length;
   const fmt = (s: ReturnType<Recorder["summary"]>) => s ? `среднее ${s.mean.toFixed(1)} · p50 ${s.p50.toFixed(1)} · p95 ${s.p95.toFixed(1)} мс (n=${s.n})` : "нет данных";
+  const fps = recorder.fps();
   const rows: [string, SummaryKey][] = serverMode
     ? [["кадр", "dt"], ["поза→кадр", "poseLatency"], ["ввод→кадр", "inputLatency"], ["RTT", "rtt"], ["сеть", "net"], ["сервер", "server"], ["GPU-рендер", "gpuRender"], ["декод+вывод", "cpu"]]
     : [["кадр", "dt"], ["CPU", "cpu"], ["ввод→кадр", "inputLatency"]];
-  status.textContent = `${serverMode ? "Сервер" : "Клиент"} · записано кадров: ${recorder.samples.length}\n` + rows.map(([n, k]) => `${n}: ${fmt(recorder.summary(k))}`).join("\n");
+  status.textContent = `${serverMode ? "Сервер" : "Клиент"} · записано кадров: ${recorder.samples.length}\n${fps ? `FPS: средний ${fps.mean.toFixed(1)} · худший 1 % ${fps.low1.toFixed(1)}\n` : ""}${setup()}\n` + rows.map(([n, k]) => `${n}: ${fmt(recorder.summary(k))}`).join("\n");
 };
 csvBtn.onclick = () => {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");

@@ -25,3 +25,4 @@ assert.ok(Math.abs(p20.x - p0.x) < 1e-9 && Math.abs(p20.z - p0.z) < 1e-9);
 const up = orbitPose({ ...o, height: 4 }, 0); // above the centre → looks down 45°
 assert.ok(Math.abs(up.pitch + 45) < 1e-9);
 console.log("remote.ts: ok");
+import "./route.test.ts"; // part of npm test
