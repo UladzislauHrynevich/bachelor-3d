@@ -73,10 +73,14 @@ WORKER_PIPELINE=3dgs python -m backend.worker.worker
 | `JOB_STALE_HOURS` | бэкенд | задача в `processing` дольше этого (по умолчанию 12 ч — лимит сессии Kaggle) при следующем `claim` возвращается в очередь, старый результат стирается |
 | `BACKEND_URL`, `WORKER_WORKSPACE` | воркер | адрес бэкенда, рабочая папка |
 | `WORKER_PIPELINE` | воркер | `test` (по умолчанию) — только `metadata.json`; `3dgs` — `backend/worker/pipeline.py`: `gpu/colmap_reference.py` → самая большая модель → `gpu/train_3dgs.py` |
-| `TRAIN_STEPS`, `TRAIN_DOWNSCALE` | воркер | 30000 и 4 — как в экспериментах |
+| `TRAIN_STEPS`, `TRAIN_DOWNSCALE` | воркер | 30000 и `auto` (длинная сторона около 1000 px: 1080p → 2, 4K → 4) |
+| `STRATEGY` | воркер | по умолчанию `{"grow_grad2d": 0.0004}`, лучшая проверенная настройка (серии G и X) |
+| `DENSIFY`, `OPACITY_REG`, `SCALE_REG` | воркер | метод уплотнения `default` / `mcmc` и штрафы, описаны в `gpu/train_3dgs.py`; на GPU ещё не проверены |
+| `FEATURES` | воркер | `sift` (по умолчанию) или `aliked` для сцен без текстуры; `aliked` не проверен |
+| `LEVEL_SCENE` | воркер | `1`: готовая сцена поворачивается по вертикали, поворот записан в `scene_transform.json` |
 
 Готовый ноутбук для Colab: `gpu/colab_worker.ipynb`. Архив больше 50 МБ воркер отправляет частями (`POST /processing-jobs/{id}/result/parts`), потому что туннель Cloudflare не пропускает запросы больше 100 МБ.
 
-`result.zip` при `3dgs`: `point_cloud.ply`, `metrics.json`, `renders/*.png`, `colmap_run.json`, `logs/colmap.log`, `logs/train.log`.
+`result.zip` при `3dgs`: `point_cloud.ply`, `metrics.json`, `renders/*.png`, `colmap_run.json`, `scene_transform.json`, `logs/colmap.log`, `logs/train.log`, `logs/level.log`.
 
 Проверено: полный путь с `WORKER_PIPELINE=test` и токеном (бэкенд на SQLite, worker через HTTP: 401 без токена, claim → input.zip → result → completed). Конвейер `3dgs` проверен тестами с подменой обоих GPU-шагов (`tests/test_worker_pipeline.py`); **на настоящем GPU ещё не запускался.**
