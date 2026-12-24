@@ -28,3 +28,8 @@ assert.deepEqual(r.summary("net"), { n: 1, mean: 50, p50: 50, p95: 50 });
 r.clear();
 assert.equal(r.summary("cpu"), null);
 console.log("metrics.ts: ok");
+
+// fps: 1 skipped + 99 frames of 10 ms + 1 frame of 110 ms → 100 frames in 1.1 s, slowest 1 % is the single 110 ms frame
+const fr = new Recorder();
+for (const dt of [5000, ...Array(99).fill(10), 110]) fr.add({ t: 0, dt, cpu: 1, inputLatency: null, pose: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 }, splats: 1 });
+assert.ok(Math.abs(fr.fps()!.mean - 100 / 1.1) < 1e-9 && Math.abs(fr.fps()!.low1 - 1000 / 110) < 1e-9);

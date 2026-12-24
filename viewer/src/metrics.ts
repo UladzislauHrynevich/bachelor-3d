@@ -54,4 +54,12 @@ export class Recorder {
     const q = (p: number) => v[Math.min(v.length - 1, Math.ceil(p * v.length) - 1)]; // nearest-rank percentile
     return { n: v.length, mean: v.reduce((a, b) => a + b, 0) / v.length, p50: q(0.5), p95: q(0.95) };
   }
+
+  /** Average FPS over the recording and FPS of the slowest 1 % of frames; the first frame is skipped (its dt began before the recording). */
+  fps() {
+    const v = this.samples.slice(1).map((s) => s.dt).filter((x) => x > 0).sort((a, b) => b - a);
+    if (!v.length) return null;
+    const avg = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
+    return { mean: 1000 / avg(v), low1: 1000 / avg(v.slice(0, Math.ceil(v.length / 100))) };
+  }
 }
