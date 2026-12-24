@@ -101,6 +101,11 @@ function roll(deg: number) {
 function resetTilt() {
   setTilt(new THREE.Quaternion(), new THREE.Vector3(pose.x, pose.y, pose.z).applyQuaternion(tilt.clone().invert()));
 }
+/** Camera position in the coordinates of the file, i.e. without the user levelling. */
+function filePose(): Pose {
+  const p = new THREE.Vector3(pose.x, pose.y, pose.z).applyQuaternion(tilt.clone().invert());
+  return { ...pose, x: p.x, y: p.y, z: p.z };
+}
 function saveTilt() { try { localStorage.setItem(tiltKey(), JSON.stringify(tilt.toArray())); } catch { /* storage blocked: tilt lasts until reload */ } }
 function restoreTilt() {
   resetTilt();
@@ -248,6 +253,7 @@ routeBtn.onclick = async () => {
       return;
     }
     if (recording) recBtn.click(); // the benchmark starts with an empty recording
+    if (!serverMode) resetTilt(); // the route is in the coordinates of the file, without the user levelling
     route = { ...r, start: performance.now(), shift: Number(routeShift.value) || 0 };
     recBtn.click();
     orbitBtn.disabled = true;
@@ -303,7 +309,7 @@ renderer.setAnimationLoop((now: number) => {
     const f = (v: number | null) => (v === null ? "—" : v.toFixed(1));
     hud.textContent = serverMode
       ? `SERVER ${fps} FPS · RTT ${hudRtt.toFixed(0)} ms (сеть ${f(hudNet)}, GPU ${f(hudGpu)}) · input→кадр ${hudLatency.toFixed(0)} ms${remote.lastError ? " · ОШИБКА: " + remote.lastError.slice(0, 60) : ""}${rec}`
-      : `CLIENT ${fps} FPS · CPU ${(hudCpu / Math.max(1, hudFrames)).toFixed(1)} ms · input→frame ${hudLatency.toFixed(1)} ms${onFilmedScene() ? ` · до камеры съёмки ${novelty(filmed!, pose).toFixed(2)}` : ""}${rec}`;
+      : `CLIENT ${fps} FPS · CPU ${(hudCpu / Math.max(1, hudFrames)).toFixed(1)} ms · input→frame ${hudLatency.toFixed(1)} ms${onFilmedScene() ? ` · до камеры съёмки ${novelty(filmed!, filePose()).toFixed(2)}` : ""}${rec}`;
     hudFrames = 0; hudCpu = 0; hudStart = now;
     showPose();
   }
