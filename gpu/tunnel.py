@@ -109,6 +109,11 @@ def _reachable(url):
         return False
 
 
+# HTTP/2 prvé: cez QUIC (predvolené v cloudflared) tiekli z Colabu do SR snímky len asi 115 kB/s,
+# snímka 1280×720 (135 kB) prišla za 1,4 s namiesto 0,35 s. Merané 24. 12. 2026, pozri docs/viewer.md.
+PROTOCOLS = ("http2", "quic")
+
+
 class QuickTunnel:
     """start() vráti adresu až vtedy, keď naozaj funguje zvonku; watch() tunel po výpadku obnoví."""
 
@@ -123,11 +128,12 @@ class QuickTunnel:
             log.append(line.rstrip())
             del log[:-200]
 
-    def _launch(self):
+    def _launch(self, protocol=PROTOCOLS[0]):
         # každý pokus má vlastný log, aby sa nenašla adresa z predchádzajúceho
         self.log = log = []
         self.proc = subprocess.Popen(
-            [cloudflared_binary(), "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{self.port}"],
+            [cloudflared_binary(), "tunnel", "--no-autoupdate", "--protocol", protocol,
+             "--url", f"http://127.0.0.1:{self.port}"],
             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
         threading.Thread(target=self._read, args=(self.proc, log), daemon=True).start()
 
@@ -158,7 +164,7 @@ class QuickTunnel:
     def start(self):
         reason = ""
         for attempt in range(1, self.attempts + 1):
-            self._launch()
+            self._launch(PROTOCOLS[(attempt - 1) % len(PROTOCOLS)])
             self.url = self._wait_ready()
             if self.url:
                 return self.url

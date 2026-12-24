@@ -3,7 +3,7 @@ import { SparkRenderer, SplatMesh } from "@sparkjsdev/spark";
 import { parsePly, filterPly, bounds, type Ply, type Filter } from "./ply";
 import { Recorder, type Pose, type SummaryKey } from "./metrics";
 import { routePose, routeSeconds, shiftLeft, novelty, type Route } from "./route";
-import { RemoteView, orbitPose, type Orbit, type RenderParams } from "./remote";
+import { RemoteView, MAX_IN_FLIGHT, orbitPose, type Orbit, type RenderParams } from "./remote";
 import { rollScene } from "./tilt";
 import { twoFingers, type Point } from "./touch";
 import { linkParams } from "./link";
@@ -13,7 +13,7 @@ const view = $("view"), status = $("status"), edit = $<HTMLFieldSetElement>("edi
 const opacityInput = $<HTMLInputElement>("opacity"), showBox = $<HTMLInputElement>("showBox");
 const recBtn = $<HTMLButtonElement>("rec"), csvBtn = $<HTMLButtonElement>("csv");
 const modeSel = $<HTMLSelectElement>("mode"), srvUrl = $<HTMLInputElement>("srv-url"), srvToken = $<HTMLInputElement>("srv-token");
-const srvQ = $<HTMLInputElement>("srv-q"), srvScale = $<HTMLSelectElement>("srv-scale"), remoteCanvas = $<HTMLCanvasElement>("remote");
+const srvQ = $<HTMLInputElement>("srv-q"), srvScale = $<HTMLSelectElement>("srv-scale"), srvInFlight = $<HTMLSelectElement>("srv-inflight"), remoteCanvas = $<HTMLCanvasElement>("remote");
 const orbitBtn = $<HTMLButtonElement>("orbit"), orbitSec = $<HTMLInputElement>("orbit-sec");
 
 const renderer = new THREE.WebGLRenderer({ antialias: false });
@@ -197,12 +197,14 @@ function setMode(m: string) {
   renderer.domElement.style.visibility = serverMode ? "hidden" : "visible";
   remote.base = srvUrl.value.trim();
   remote.token = srvToken.value.trim();
+  const n = Math.round(Number(srvInFlight.value)); // "auto" → NaN
+  remote.fixedLimit = n >= 1 ? Math.min(MAX_IN_FLIGHT, n) : null;
   remote.invalidate();
   lastDrawn = 0;
   if (serverMode && !remote.base) status.textContent = "Серверный режим: укажи адрес render-сервера и токен.";
 }
 modeSel.onchange = () => setMode(modeSel.value);
-srvUrl.onchange = srvToken.onchange = srvQ.onchange = srvScale.onchange = () => setMode(modeSel.value);
+srvUrl.onchange = srvToken.onchange = srvQ.onchange = srvScale.onchange = srvInFlight.onchange = () => setMode(modeSel.value);
 
 remote.onFrame = (f) => {
   const dt = lastDrawn && !f.afterPause ? f.drawnAt - lastDrawn : null; // standing still is not a slow frame
@@ -213,7 +215,7 @@ remote.onFrame = (f) => {
     pose: f.pose, splats: 0, width: f.width, height: f.height, mode: "server" as const, // the rendered pose, not the current one
     remote: {
       poseLatency: f.drawnAt - f.poseSetAt, rtt, net: f.timings.server === null ? null : rtt - f.timings.server,
-      server: f.timings.server, gpuRender: f.timings.render, readback: f.timings.readback, encode: f.timings.encode, bytes: f.bytes,
+      server: f.timings.server, gpuRender: f.timings.render, readback: f.timings.readback, encode: f.timings.encode, bytes: f.bytes, inFlight: f.inFlight,
     },
   };
   if (recording) recorder.add(sample);
@@ -338,7 +340,7 @@ renderer.setAnimationLoop((now: number) => {
     const rec = recording ? ` · REC ${recorder.samples.length}` : "";
     const f = (v: number | null) => (v === null ? "—" : v.toFixed(1));
     hud.textContent = serverMode
-      ? `SERVER ${fps} FPS · RTT ${hudRtt.toFixed(0)} ms (сеть ${f(hudNet)}, GPU ${f(hudGpu)}) · input→кадр ${hudLatency.toFixed(0)} ms${remote.lastError ? " · ОШИБКА: " + remote.lastError.slice(0, 60) : ""}${rec}`
+      ? `SERVER ${fps} FPS · RTT ${hudRtt.toFixed(0)} ms (сеть ${f(hudNet)}, GPU ${f(hudGpu)}) · input→кадр ${hudLatency.toFixed(0)} ms · запросов ${remote.limit}${remote.lastError ? " · ОШИБКА: " + remote.lastError.slice(0, 60) : ""}${rec}`
       : `CLIENT ${fps} FPS · CPU ${(hudCpu / Math.max(1, hudFrames)).toFixed(1)} ms · input→frame ${hudLatency.toFixed(1)} ms${onFilmedScene() ? ` · до камеры съёмки ${novelty(filmed!, filePose()).toFixed(2)}` : ""}${rec}`;
     hudFrames = 0; hudCpu = 0; hudStart = now;
     showPose();
@@ -492,7 +494,7 @@ view.ondrop = (e) => {
   if (f) load(f).catch((err) => (status.textContent = `Ошибка: ${err.message}`));
 };
 
-// ?scene=<url> · ?render=<render-server url>&token=<token> (switches to server mode) · ?pose=x,y,z,yaw,pitch · ?speed=<units per second>
+// ?scene=<url> · ?render=<render-server url>&token=<token> (switches to server mode) · ?pose=x,y,z,yaw,pitch · ?speed=<units per second> · ?inflight=1…10|auto
 // The same parameters work after #: the browser does not send that part to the host of the page, so the token stays private.
 const params = linkParams(location.search, location.hash);
 const sceneUrl = params.get("scene");
@@ -501,6 +503,7 @@ const p0 = params.get("pose")?.split(",").map(Number);
 if (p0?.length === 5 && p0.every(Number.isFinite)) { [pose.x, pose.y, pose.z, pose.yaw, pose.pitch] = p0; keepPose = true; }
 setSpeed(speed); // show the default
 setSpeed(Number(params.get("speed")), true); // missing or invalid: ignored
+if (params.get("inflight")) srvInFlight.value = params.get("inflight")!;
 if (params.get("render")) {
   srvUrl.value = params.get("render")!;
   srvToken.value = params.get("token") ?? "";
