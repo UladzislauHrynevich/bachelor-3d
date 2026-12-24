@@ -1,4 +1,4 @@
-"""Skutočný spracovateľský reťazec workera: COLMAP -> tréning 3DGS -> result.zip.
+"""SK: Skutočný spracovateľský reťazec workera: COLMAP -> tréning 3DGS -> result.zip.
 
 Obidva kroky sa spúšťajú ako samostatné procesy z rovnakých skriptov, aké sa použili
 v experimentoch (gpu/colmap_reference.py, gpu/train_3dgs.py). Výhody: rovnaký kód ako
@@ -20,6 +20,30 @@ Nastavenia (premenné prostredia):
     LEVEL_SCENE       predvolene 1: scéna sa otočí tak, aby zvislica smerovala nahor (COLMAP volí osi ľubovoľne).
                       Metriky sa počítajú pred otočením; otočenie je v scene_transform.json
 FEATURES, DENSIFY, OPACITY_REG a ďalšie voľby skriptov v gpu/ sa odovzdajú bez zmeny.
+
+EN: The real processing pipeline of the worker: COLMAP -> 3DGS training -> result.zip.
+
+Both steps run as separate processes from the same scripts that were used in the experiments. Advantages: the same
+code as in the measurements, GPU memory is freed after training and the output of each step goes to a log.
+
+Contents of result.zip:
+    point_cloud.ply        trained scene (INRIA format) -> GET /processing-jobs/{id}/scene.ply
+    metrics.json           parameters, PSNR/SSIM per test view, times, VRAM, versions
+    renders/*.png          "photo | render" pairs of the test views
+    colmap_run.json        COLMAP reconstruction statistics (registered images, points, reprojection error)
+    scene_transform.json   rotation of the scene relative to the COLMAP poses and whether it succeeded
+    logs/*.log             output of COLMAP and of the training
+
+Settings (environment variables):
+    TRAIN_STEPS       30000 by default
+    TRAIN_DOWNSCALE   "auto" by default: long side of an image around 1000 px (1080p -> 2, 4K -> 4)
+    STRATEGY          {"grow_grad2d": 0.0004} by default: in the room +1.18 dB over the gsplat settings and a model
+                      2.4 times smaller (series X, one seed), no significant quality difference on South Building
+                      (series G)
+    LEVEL_SCENE       1 by default: the scene is rotated so that the vertical points up (COLMAP picks its axes
+                      arbitrarily). Metrics are computed before the rotation, which is stored in scene_transform.json
+
+FEATURES, DENSIFY, OPACITY_REG and the other options of the gpu/ scripts are passed on unchanged.
 """
 import json
 import os
@@ -70,7 +94,9 @@ def run_colmap(input_directory: Path, job_directory: Path) -> Path:
 
 
 def downscale_for(input_directory: Path) -> int:
-    """Celočíselné zmenšenie, po ktorom má dlhšia strana prvej snímky približne LONG_SIDE px."""
+    """SK: Celočíselné zmenšenie, po ktorom má dlhšia strana prvej snímky približne LONG_SIDE px.
+
+    EN: Integer downscale after which the long side of the first image is about LONG_SIDE px."""
     first = min(p for p in input_directory.iterdir() if p.suffix.lower() in {".jpg", ".jpeg", ".png"})
     with Image.open(first) as image:
         return max(1, int(max(image.size) / LONG_SIDE + 0.5))
@@ -86,7 +112,8 @@ def run_training(sparse: Path, input_directory: Path, job_directory: Path) -> Pa
     downscale = os.getenv("TRAIN_DOWNSCALE", "auto")
     if downscale == "auto":
         downscale = str(downscale_for(input_directory))
-    if env.get("DENSIFY", "default") == "default":  # grow_grad2d pozná len predvolená stratégia
+    # grow_grad2d pozná len predvolená stratégia / only the default strategy knows grow_grad2d
+    if env.get("DENSIFY", "default") == "default":
         env.setdefault("STRATEGY", STRATEGY)
     run_command([sys.executable, str(TRAIN_SCRIPT), str(sparse), str(input_directory), str(output),
                  steps, downscale, "1"],
@@ -95,7 +122,9 @@ def run_training(sparse: Path, input_directory: Path, job_directory: Path) -> Pa
 
 
 def level_scene(sparse: Path, output: Path, job_directory: Path) -> None:
-    """Otočí scénu do zvislej polohy. Je to len pomoc pri prezeraní, preto chyba nezruší hotový tréning."""
+    """SK: Otočí scénu do zvislej polohy. Je to len pomoc pri prezeraní, preto chyba nezruší hotový tréning.
+
+    EN: Rotates the scene upright. It only helps viewing, so an error does not discard the finished training."""
     scene, levelled = output / "point_cloud.ply", output / "levelled.ply"
     transform = output / "scene_transform.json"
     try:

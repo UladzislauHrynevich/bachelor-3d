@@ -1,4 +1,13 @@
-"""Choice of video frames by sharpness ("sharp" mode of the video upload).
+"""SK: Výber snímok z videa podľa ostrosti (režim "sharp" pri nahrávaní videa).
+
+Video sa rozdelí na rovnaké úseky ako v rovnomernom režime, takže dráha kamery zostane pokrytá. V strednej polovici
+každého úseku sa vyberie najostrejšia snímka (rozptyl Laplaciánu). Snímka sa potom vynechá, ak sa obraz oproti
+predošlej ponechanej prakticky nezmenil (kamera stojí).
+
+Ostrosť sa porovnáva len medzi snímkami vzdialenými menej než jeden krok: zobrazujú takmer to isté, kým v celom videu
+by miera uprednostnila predmety s textúrou pred stenami.
+
+EN: Choice of video frames by sharpness ("sharp" mode of the video upload).
 
 The video is split into equal segments like in the uniform mode, so the camera
 path stays covered. Inside the middle half of each segment the sharpest frame
@@ -16,8 +25,10 @@ from pathlib import Path
 import numpy as np
 
 WIDTH, HEIGHT, BLOCK = 640, 360, 10
-# Mean change of the small picture relative to its contrast. On a white wall
-# the contrast is low, so noise alone exceeds the limit and the frame is kept.
+# SK: Priemerná zmena malého obrázka vzhľadom na jeho kontrast. Na bielej stene je kontrast nízky, takže limit prekročí
+# už samotný šum a snímka sa ponechá.
+# EN: Mean change of the small picture relative to its contrast. On a white wall the contrast is low, so noise alone
+# exceeds the limit and the frame is kept.
 DUPLICATE_LIMIT = 0.03
 
 
@@ -34,7 +45,7 @@ def thumbnail(gray: np.ndarray) -> np.ndarray:
 
 
 def measure_video(source: Path) -> tuple[np.ndarray, np.ndarray]:
-    """Sharpness and a small grey picture of every frame."""
+    """Ostrosť a malý sivý obrázok každej snímky. / Sharpness and a small grey picture of every frame."""
     command = [
         "ffmpeg", "-v", "error", "-nostdin", "-i", str(source),
         "-map", "0:v:0", "-vf", f"scale={WIDTH}:{HEIGHT}:flags=area",
@@ -54,24 +65,30 @@ def measure_video(source: Path) -> tuple[np.ndarray, np.ndarray]:
 
 
 def is_duplicate(a: np.ndarray, b: np.ndarray) -> bool:
-    a, b = a - a.mean(), b - b.mean()  # overall brightness does not count
+    a, b = a - a.mean(), b - b.mean()  # na celkovom jase nezáleží / overall brightness does not count
     return float(np.abs(a - b).mean()) < DUPLICATE_LIMIT * float(a.std())
 
 
 def choose_frames(uniform: list[int], scores: np.ndarray,
                   thumbnails: np.ndarray) -> tuple[list[int], int]:
-    """Indices to extract and the number of dropped duplicates.
+    """SK: Indexy snímok na extrakciu a počet vynechaných takmer rovnakých snímok.
+
+    uniform: stredy úsekov (video_service.select_frame_indices).
+
+    EN: Indices to extract and the number of dropped duplicates.
 
     uniform: centres of the segments (video_service.select_frame_indices)."""
     total = len(scores)
     reach = int(total / max(len(uniform), 1) / 4)
     chosen, dropped = [], 0
     for centre in uniform:
-        if centre >= total:  # the container promised more frames than it holds
+        # kontajner sľúbil viac snímok, než obsahuje / the container promised more frames than it holds
+        if centre >= total:
             break
         start = max(0, centre - reach)
         window = scores[start:centre + reach + 1]
-        # ties (a frozen picture) go to the frame closest to the centre
+        # SK: pri zhode (nehybný obraz) vyhrá snímka najbližšie k stredu
+        # EN: ties (a frozen picture) go to the frame closest to the centre
         best = min(np.flatnonzero(window == window.max()) + start,
                    key=lambda i: abs(int(i) - centre))
         if chosen and is_duplicate(thumbnails[chosen[-1]], thumbnails[best]):
@@ -82,7 +99,11 @@ def choose_frames(uniform: list[int], scores: np.ndarray,
 
 
 def list_expression(indices: list[int]) -> str:
-    """ffmpeg select expression for an arbitrary list of frames.
+    """SK: Výraz select pre ffmpeg pre ľubovoľný zoznam snímok.
+
+    Členy sa sčítajú ako vyvážený strom: obyčajné a+b+c+... prekročí limit hĺbky parsera ffmpeg asi pri 100 členoch.
+
+    EN: ffmpeg select expression for an arbitrary list of frames.
 
     The terms are added as a balanced tree: a plain a+b+c+... exceeds the
     depth limit of ffmpeg's parser at about 100 terms."""

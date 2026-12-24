@@ -1,4 +1,4 @@
-"""Referenčná rekonštrukcia COLMAP (pycolmap): SIFT -> exhaustive matching -> incremental mapping.
+"""SK: Referenčná rekonštrukcia COLMAP (pycolmap): SIFT -> exhaustive matching -> incremental mapping.
 
 Parametre: jedna spoločná kamera pre všetky snímky (CameraMode.SINGLE), ostatné predvolené.
 Výstup v <out_dir>: database.db, sparse/<i>/ (modely), colmap_run.json (verzie, časy, štatistiky).
@@ -10,6 +10,15 @@ prvom spustení, treba internet; s databázou SIFT sa nedajú kombinovať.
 Použitie:
     pip install pycolmap
     python gpu/colmap_reference.py <images_dir> <out_dir> [num_threads]
+
+EN: Reference COLMAP reconstruction (pycolmap): SIFT -> exhaustive matching -> incremental mapping.
+
+Parameters: one shared camera for all images (CameraMode.SINGLE), everything else at the defaults. Output in
+<out_dir>: database.db, sparse/<i>/ (models), colmap_run.json (versions, times, statistics).
+
+FEATURES (environment variable): "sift" (default, all series so far) or "aliked", the learned ALIKED features matched
+with LightGlue. The COLMAP documentation recommends them for scenes with little texture. pycolmap downloads the
+models on the first run, which needs internet access; they cannot be combined with a SIFT database.
 """
 import json
 import os
@@ -28,7 +37,7 @@ def timed(fn, *args, **kwargs):
 
 
 def feature_options(name, num_threads=-1):
-    """Nastavenia príznakov a párovania, ktoré k sebe patria."""
+    """Nastavenia príznakov a párovania, ktoré k sebe patria. / Feature and matching settings that belong together."""
     extraction = pycolmap.FeatureExtractionOptions(num_threads=num_threads)
     matching = pycolmap.FeatureMatchingOptions()
     if name == "aliked":

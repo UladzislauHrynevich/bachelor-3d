@@ -54,7 +54,8 @@ def test_pipeline_runs_colmap_then_training_and_packages_result(tmp_path, monkey
                              str(tmp_path / "job" / "gaussian"), "7000", "4", "1"]
     assert train_env["UNDISTORT_DIR"] == str(tmp_path / "job" / "undistorted")  # per job, never shared
     names = set(zipfile.ZipFile(archive).namelist())
-    assert json.loads(train_env["STRATEGY"]) == {"grow_grad2d": 0.0004}  # best verified setting
+    # najlepšie overené nastavenie / best verified setting
+    assert json.loads(train_env["STRATEGY"]) == {"grow_grad2d": 0.0004}
     assert level_cmd[2] == train_cmd[2]
     assert zipfile.ZipFile(archive).read("point_cloud.ply") == b"levelled"
     assert names == {"scene_transform.json", "point_cloud.ply", "metrics.json", "renders/P1.png", "colmap_run.json",

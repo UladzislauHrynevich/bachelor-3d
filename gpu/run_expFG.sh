@@ -4,7 +4,9 @@
 #   G: kompenzácia pri rovnomerných 50 — vyšší prah zahusťovania (grow_grad2d 0.0004)
 #      a polovičný tréning (15 000 krokov, zahusťovanie do 7 500)
 # Seed 0, 1, 2 pre každú konfiguráciu; pri náhodnom výbere má každý seed inú podmnožinu.
-# V /kaggle/working musia byť train_3dgs.py, geometry.py a splits_expF.json (= gpu/splits/south-building-expF.json).
+# SK: V /kaggle/working musia byť train_3dgs.py, geometry.py a splits_expF.json (= gpu/splits/south-building-expF.json).
+# EN: /kaggle/working must contain train_3dgs.py, geometry.py and splits_expF.json (=
+# gpu/splits/south-building-expF.json).
 set -u
 W=${W:-/kaggle/working}
 IN=${IN:-/kaggle/input}

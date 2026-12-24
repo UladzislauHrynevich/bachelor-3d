@@ -1,6 +1,12 @@
-"""Celý train_3dgs.py na CPU: skutočné stratégie gsplat, len CUDA rasterizer nahrádza malý diferencovateľný.
+"""SK: Celý train_3dgs.py na CPU: skutočné stratégie gsplat, len CUDA rasterizer nahrádza malý diferencovateľný.
 
 Bez torch, gsplat a pycolmap sa testy preskočia. Kvalitu výsledku nekontrolujú, iba že každá voľba prejde celým skriptom.
+
+EN: The whole train_3dgs.py on a CPU: real gsplat strategies, only the CUDA rasterizer is replaced by a small
+differentiable one.
+
+Without torch, gsplat and pycolmap the tests are skipped. They do not check quality, only that every option runs
+through the whole script.
 """
 import json
 import sys
@@ -20,7 +26,9 @@ SIZE, FOCAL, FRAMES = 24, 24.0, 24
 
 def rasterization(means, quats, scales, opacities, colors, viewmats, Ks, width, height, sh_degree, packed,
                   absgrad, render_mode):
-    """Kruhové gaussiány zoradené podľa hĺbky; vracia rovnaké položky info, aké čítajú stratégie."""
+    """SK: Kruhové gaussiány zoradené podľa hĺbky; vracia rovnaké položky info, aké čítajú stratégie.
+
+    EN: Round gaussians sorted by depth; returns the same info items that the strategies read."""
     camera = means @ viewmats[0, :3, :3].T + viewmats[0, :3, 3]
     z = camera[:, 2].clamp_min(0.1)
     xy = camera[:, :2] / z[:, None] * Ks[0, 0, 0] + Ks[0, :2, 2]
@@ -45,7 +53,9 @@ def rasterization(means, quats, scales, opacities, colors, viewmats, Ks, width, 
 
 
 class Batched:
-    """means2d má v gsplat tvar [kamery, N, 2]; gradient sa berie z pôvodného tenzora."""
+    """SK: means2d má v gsplat tvar [kamery, N, 2]; gradient sa berie z pôvodného tenzora.
+
+    EN: In gsplat means2d has the shape [cameras, N, 2]; the gradient is taken from the original tensor."""
 
     def __init__(self, xy):
         self.xy = xy
@@ -63,7 +73,9 @@ class Batched:
 
 
 def scene(*_):
-    """Stena bodov vo vzdialenosti 4 a kamera, ktorá sa pred ňou posúva."""
+    """SK: Stena bodov vo vzdialenosti 4 a kamera, ktorá sa pred ňou posúva.
+
+    EN: A wall of points at distance 4 and a camera moving in front of it."""
     rng = np.random.default_rng(0)
     xyz = np.concatenate([rng.uniform(-2, 2, (150, 2)), np.full((150, 1), 4.0)], 1).astype(np.float32)
     rgb = rng.uniform(0, 1, (150, 3)).astype(np.float32)

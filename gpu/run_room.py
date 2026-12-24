@@ -1,4 +1,4 @@
-"""Série V, W, X, Y: vlastná izba (video b0c8b72a, 300 snímok), Kaggle "GPU T4 x2", dva behy naraz.
+"""SK: Série V, W, X, Y: vlastná izba (video b0c8b72a, 300 snímok), Kaggle "GPU T4 x2", dva behy naraz.
 
 Prepis notebookov expv-own-room-frames-and-grow, expw-room-grow-fewer-frames, expx-room-fixed-poses. Zoznam a poradie
 behov série Y sú z logu notebooku expy-room-fixed-poses-fewer-frames (kód bežiaceho notebooku sa nedal prečítať).
@@ -14,6 +14,26 @@ S:<kandidát>: ten istý víťaz na South Building pri N = všetky a 50, porovn�
 Všetko: 30 000 krokov, zmenšenie 2 (premenná DOWNSCALE), reset nepriehľadnosti zapnutý, test každá 8. registrovaná snímka. Podmnožiny
 N vyberá train_3dgs.py rovnomerne (np.linspace), 0 = všetky trénovacie snímky. LIMIT_H (hodiny, nepovinné):
 nový beh sa nezačne, ak by po ~1,4 h prekročil limit.
+
+EN: Series V, W, X, Y: own room (video b0c8b72a, 300 images), Kaggle "GPU T4 x2", two runs at a time.
+
+Rewritten from the notebooks expv-own-room-frames-and-grow, expw-room-grow-fewer-frames and expx-room-fixed-poses.
+The list and order of the series Y runs come from the log of the notebook expy-room-fixed-poses-fewer-frames (the
+code of the running notebook could not be read).
+
+V, W: original poses with a tilted table (colmap/sparse/0), the results are not used as final.
+
+X, Y: corrected poses (gpu/room_poses.py, mask/sparse_default/0).
+
+T: tuning of the settings on validation views (EVAL_SET=val), test views are not evaluated.
+
+U:<candidate>, e.g. U:mcmc: the winner of series T on the test views for every N, compared with series X and Y.
+
+S:<candidate>: the same winner on South Building for N = all and 50, compared with series E (DOWNSCALE=4).
+
+All of them: 30,000 steps, downscale 2 (variable DOWNSCALE), opacity reset on, every 8th registered image is a test
+view. train_3dgs.py picks the subsets of N evenly (np.linspace), 0 = all training images. LIMIT_H (hours, optional):
+a new run does not start if it would exceed the limit after ~1.4 h.
 """
 import json
 import os
@@ -40,8 +60,10 @@ SERIES = {
 }
 
 
-# Kandidáti série T. Limit MCMC je veľkosť modelu grow4 na všetkých snímkach (1,54 mil.), aby sa porovnávala metóda,
+# SK: Kandidáti série T. Limit MCMC je veľkosť modelu grow4 na všetkých snímkach (1,54 mil.), aby sa porovnávala metóda,
 # nie počet gaussiánov. Prah 0.0008 odporúča gsplat pre absgrad.
+# EN: Candidates of series T. The MCMC limit is the size of the grow4 model on all images (1.54 million), so that the
+# method is compared, not the number of gaussians. The threshold 0.0008 is recommended by gsplat for absgrad.
 CANDIDATES = {
     "grow4": (GROW, {}),
     "grow4reg": (GROW, {"OPACITY_REG": "0.01", "SCALE_REG": "0.01"}),
@@ -115,7 +137,9 @@ def main(series, sparse, images, out):
     threads = [threading.Thread(target=worker, args=(g,)) for g in (0, 1)]
     [t.start() for t in threads]
     [t.join() for t in threads]
-    if series[0] in "XYU":  # modely na prezeranie: os „hore“ podľa zvislice scény
+    # SK: modely na prezeranie: os „hore“ podľa zvislice scény
+    # EN: models for viewing: the "up" axis follows the vertical of the scene
+    if series[0] in "XYU":
         import numpy as np
 
         from room_level import between, level_ply, scene_up
