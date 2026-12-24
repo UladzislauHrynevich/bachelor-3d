@@ -6,7 +6,7 @@ Role in the thesis (author's decision, 2026-12-04): the client variant of the vi
 
 Status: loading, camera pose control (x, y, z, yaw, pitch), recording of measurements to CSV, PLY cropping, server mode (frames from `render_server.py`) and an orbit along a fixed path for comparing the modes. Checked in headless Chromium without a GPU (SwiftShader), see section 4.
 
-The labels in the interface are in Russian; this document names the controls by their function.
+The interface is in English.
 
 ## 1. Overview
 

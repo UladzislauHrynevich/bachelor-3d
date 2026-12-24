@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -92,15 +92,15 @@
 
   <!-- Projekt / Project -->
   <section>
-    <h2>Проект</h2>
+    <h2>Project</h2>
     <div class="row">
-      <button id="create-project">Создать проект</button>
-      <span class="muted">или открыть существующий:</span>
+      <button id="create-project">Create project</button>
+      <span class="muted">or open an existing one:</span>
       <input id="project-input" type="text" placeholder="project_id (UUID)" autocomplete="off">
-      <button id="open-project" class="secondary">Открыть</button>
+      <button id="open-project" class="secondary">Open</button>
     </div>
     <div class="row">
-      <span class="muted">Текущий проект:</span>
+      <span class="muted">Current project:</span>
       <code id="project-id">—</code>
     </div>
     <div id="project-msg" class="msg"></div>
@@ -109,14 +109,14 @@
   <!-- Vstup / Input -->
   <section>
     <div class="tabs" role="tablist">
-      <button class="tab" role="tab" data-tab="photos" aria-selected="true">Фото</button>
-      <button class="tab" role="tab" data-tab="video" aria-selected="false">Видео</button>
+      <button class="tab" role="tab" data-tab="photos" aria-selected="true">Photos</button>
+      <button class="tab" role="tab" data-tab="video" aria-selected="false">Video</button>
     </div>
 
     <div id="tab-photos" role="tabpanel">
       <div class="row">
         <input id="photos-file" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" multiple>
-        <button id="photos-upload" disabled>Загрузить фото</button>
+        <button id="photos-upload" disabled>Upload photos</button>
       </div>
       <progress id="photos-progress" max="100" value="0" hidden></progress>
       <div id="photos-msg" class="msg"></div>
@@ -128,18 +128,18 @@
       </div>
       <div class="row">
         <label><input type="radio" name="frame-mode" value="recommended" checked>
-          Рекомендуемое число кадров<span id="frame-recommended"></span></label>
+          Recommended number of frames<span id="frame-recommended"></span></label>
       </div>
       <div class="row">
-        <label><input type="radio" name="frame-mode" value="own"> Своё</label>
+        <label><input type="radio" name="frame-mode" value="own"> Custom</label>
         <input id="frame-count" type="number" min="10" max="2000" step="1" value="300"
-               aria-label="Своё число кадров (10–2000)" disabled>
-        <button id="video-upload" disabled>Загрузить видео</button>
+               aria-label="Custom number of frames (10–2000)" disabled>
+        <button id="video-upload" disabled>Upload video</button>
       </div>
       <div id="frame-hint" class="muted"></div>
       <div class="row">
         <input id="frame-sharp" type="checkbox">
-        <label for="frame-sharp">Брать самые резкие кадры, почти одинаковые пропускать</label>
+        <label for="frame-sharp">Pick the sharpest frames and skip near-duplicates</label>
       </div>
       <div class="row" id="video-progress-row" hidden>
         <progress id="video-progress" max="100" value="0"></progress>
@@ -150,19 +150,19 @@
       <div id="video-info" hidden>
         <dl class="info">
           <dt>video_id</dt><dd class="mono" id="vi-id"></dd>
-          <dt>Статус</dt><dd><span class="badge" id="vi-status"></span></dd>
-          <dt>Файл</dt><dd id="vi-name"></dd>
-          <dt>Длительность</dt><dd id="vi-duration"></dd>
+          <dt>Status</dt><dd><span class="badge" id="vi-status"></span></dd>
+          <dt>File</dt><dd id="vi-name"></dd>
+          <dt>Duration</dt><dd id="vi-duration"></dd>
           <dt>FPS</dt><dd id="vi-fps"></dd>
-          <dt>Разрешение</dt><dd id="vi-res"></dd>
-          <dt>Кадров в видео</dt><dd id="vi-total"></dd>
-          <dt>Извлечено кадров</dt><dd id="vi-extracted"></dd>
+          <dt>Resolution</dt><dd id="vi-res"></dd>
+          <dt>Frames in video</dt><dd id="vi-total"></dd>
+          <dt>Frames extracted</dt><dd id="vi-extracted"></dd>
         </dl>
         <div id="vi-error" class="msg err"></div>
       </div>
 
       <div id="frames-block" hidden>
-        <h2 style="margin-top:16px">Кадры <span id="frames-count" class="muted"></span></h2>
+        <h2 style="margin-top:16px">Frames <span id="frames-count" class="muted"></span></h2>
         <div id="frames-grid" class="grid"></div>
       </div>
     </div>
@@ -170,20 +170,20 @@
 
   <!-- Spracovanie / Processing -->
   <section>
-    <h2>Обработка</h2>
+    <h2>Processing</h2>
     <div class="row">
-      <button id="process-start" disabled>Запустить обработку</button>
+      <button id="process-start" disabled>Start processing</button>
     </div>
     <div id="job-info" hidden>
       <dl class="info">
         <dt>job_id</dt><dd class="mono" id="job-id"></dd>
-        <dt>Статус</dt><dd><span class="badge" id="job-status"></span></dd>
-        <dt>Создана</dt><dd id="job-created"></dd>
-        <dt>Начата</dt><dd id="job-started"></dd>
-        <dt>Завершена</dt><dd id="job-finished"></dd>
+        <dt>Status</dt><dd><span class="badge" id="job-status"></span></dd>
+        <dt>Created</dt><dd id="job-created"></dd>
+        <dt>Started</dt><dd id="job-started"></dd>
+        <dt>Finished</dt><dd id="job-finished"></dd>
       </dl>
       <div class="row" id="job-result" hidden>
-        <a id="job-result-link" href="#">Скачать result.zip</a>
+        <a id="job-result-link" href="#">Download result.zip</a>
       </div>
       <dl class="info" id="job-report" hidden></dl>
     </div>
@@ -236,12 +236,12 @@ function formatDetail(detail) {
 }
 
 const STATUS_HINT = {
-  400: "Неверные данные",
-  404: "Не найдено",
-  409: "Конфликт",
-  413: "Файл слишком большой (максимум 2 GB)",
-  422: "Неверные параметры",
-  500: "Ошибка сервера",
+  400: "Invalid data",
+  404: "Not found",
+  409: "Conflict",
+  413: "File is too large (2 GB maximum)",
+  422: "Invalid parameters",
+  500: "Server error",
 };
 
 function errorText(status, bodyText) {
@@ -256,7 +256,7 @@ async function api(method, url, body) {
   try {
     response = await fetch(url, { method, body });
   } catch (e) {
-    throw new Error("Сервер недоступен: " + e.message);
+    throw new Error("Server unavailable: " + e.message);
   }
   const text = await response.text();
   if (!response.ok) throw new Error(errorText(response.status, text));
@@ -318,7 +318,7 @@ $("create-project").addEventListener("click", async () => {
     const data = await api("POST", "/projects");
     setProject(String(data.project_id));
     $("project-input").value = "";
-    setMsg($("project-msg"), "Проект создан", "ok");
+    setMsg($("project-msg"), "Project created", "ok");
   } catch (e) {
     setMsg($("project-msg"), e.message, "err");
   } finally {
@@ -329,11 +329,11 @@ $("create-project").addEventListener("click", async () => {
 $("open-project").addEventListener("click", () => {
   const id = $("project-input").value.trim();
   if (!UUID_RE.test(id)) {
-    setMsg($("project-msg"), "Введите корректный project_id (UUID)", "err");
+    setMsg($("project-msg"), "Enter a valid project_id (UUID)", "err");
     return;
   }
   setProject(id.toLowerCase());
-  setMsg($("project-msg"), "Проект открыт. Если такого проекта нет, сервер вернёт 404 при первом действии.", "info");
+  setMsg($("project-msg"), "Project opened. If it does not exist, the server will return 404 on the first action.", "info");
 });
 
 $("project-input").addEventListener("keydown", (e) => {
@@ -363,13 +363,13 @@ function xhrUpload(url, formData, onProgress) {
     xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300) {
         try { resolve(JSON.parse(xhr.responseText)); }
-        catch { reject(new Error("Некорректный ответ сервера")); }
+        catch { reject(new Error("Invalid server response")); }
       } else {
         reject(new Error(errorText(xhr.status, xhr.responseText)));
       }
     };
-    xhr.onerror = () => reject(new Error("Сетевая ошибка при загрузке"));
-    xhr.onabort = () => reject(new Error("Загрузка прервана"));
+    xhr.onerror = () => reject(new Error("Network error during upload"));
+    xhr.onabort = () => reject(new Error("Upload aborted"));
     xhr.send(formData);
   });
 }
@@ -378,8 +378,8 @@ function xhrUpload(url, formData, onProgress) {
 $("photos-upload").addEventListener("click", async () => {
   const files = $("photos-file").files;
   const msg = $("photos-msg");
-  if (!projectId) return setMsg(msg, "Сначала создайте или откройте проект", "err");
-  if (!files.length) return setMsg(msg, "Выберите файлы", "err");
+  if (!projectId) return setMsg(msg, "Create or open a project first", "err");
+  if (!files.length) return setMsg(msg, "Choose files", "err");
 
   const form = new FormData();
   for (const f of files) form.append("images", f, f.name);
@@ -389,13 +389,13 @@ $("photos-upload").addEventListener("click", async () => {
   btn.disabled = true;
   bar.hidden = false;
   bar.value = 0;
-  setMsg(msg, `Загрузка ${files.length} файлов…`, "info");
+  setMsg(msg, `Uploading files: ${files.length}…`, "info");
   try {
     const data = await xhrUpload(projectUrl("/images"), form, (loaded, total) => {
-      if (loaded == null) setMsg(msg, "Файлы отправлены, сервер проверяет изображения…", "info");
+      if (loaded == null) setMsg(msg, "Files sent, the server is checking the images…", "info");
       else bar.value = (loaded / total) * 100;
     });
-    setMsg(msg, `Загружено фото: ${data.images.length}`, "ok");
+    setMsg(msg, `Photos uploaded: ${data.images.length}`, "ok");
     $("photos-file").value = "";
   } catch (e) {
     setMsg(msg, e.message, "err");
@@ -407,10 +407,10 @@ $("photos-upload").addEventListener("click", async () => {
 
 // ---------------------------------------------------------------- video
 const FRAME_HINTS = {
-  standard: "1 кадр в секунду, как в наших экспериментах.",
-  raised: "Видео короткое, поэтому кадры берутся чаще, чтобы на обучение осталось около 150.",
-  too_short: "Видео слишком короткое: кадров может не хватить, лучше снять дольше.",
-  capped: "Видео длинное, поэтому кадры берутся реже. Больше 300 кадров мы не проверяли.",
+  standard: "1 frame per second, as in our experiments.",
+  raised: "The video is short, so frames are taken more often to leave about 150 for training.",
+  too_short: "The video is too short: there may not be enough frames, a longer one is better.",
+  capped: "The video is long, so frames are taken less often. We have not tested more than 300 frames.",
 };
 
 function frameMode() {
@@ -449,12 +449,12 @@ async function showRecommendation() {
   }
   if ($("video-file").files[0] !== file) return;
   if (!r) {
-    $("frame-hint").textContent = "Длину видео определит сервер после загрузки.";
+    $("frame-hint").textContent = "The server will determine the video length after the upload.";
     return;
   }
   $("frame-recommended").textContent = `: ${r.frame_count}`;
   $("frame-hint").textContent =
-    `${FRAME_HINTS[r.basis] ?? ""} Это ориентир по нашим опытам, а не точный оптимум.`;
+    `${FRAME_HINTS[r.basis] ?? ""} This is a guideline from our experiments, not an exact optimum.`;
   if (frameMode() !== "own") $("frame-count").value = r.frame_count;
 }
 
@@ -465,14 +465,14 @@ $("video-upload").addEventListener("click", async () => {
   const msg = $("video-msg");
   const frameCount = Number($("frame-count").value);
 
-  if (!projectId) return setMsg(msg, "Сначала создайте или откройте проект", "err");
-  if (!file) return setMsg(msg, "Выберите видеофайл", "err");
+  if (!projectId) return setMsg(msg, "Create or open a project first", "err");
+  if (!file) return setMsg(msg, "Choose a video file", "err");
   const own = frameMode() === "own";
   if (own && (!Number.isInteger(frameCount) || frameCount < 10 || frameCount > 2000)) {
-    return setMsg(msg, "Число кадров должно быть целым от 10 до 2000", "err");
+    return setMsg(msg, "The number of frames must be an integer from 10 to 2000", "err");
   }
   if (file.size > MAX_VIDEO_SIZE) {
-    return setMsg(msg, `Файл ${fmtBytes(file.size)} больше лимита 2 GB`, "err");
+    return setMsg(msg, `The file (${fmtBytes(file.size)}) exceeds the 2 GB limit`, "err");
   }
 
   const form = new FormData();
@@ -488,7 +488,7 @@ $("video-upload").addEventListener("click", async () => {
   row.hidden = false;
   bar.value = 0;
   text.textContent = "";
-  setMsg(msg, "Загрузка видео…", "info");
+  setMsg(msg, "Uploading video…", "info");
   $("video-info").hidden = true;
   $("frames-block").hidden = true;
 
@@ -497,13 +497,13 @@ $("video-upload").addEventListener("click", async () => {
     const data = await xhrUpload(projectUrl("/video"), form, (loaded, total) => {
       if (loaded == null) {
         bar.value = 100;
-        setMsg(msg, "Видео загружено, сервер проверяет файл (ffprobe)…", "info");
+        setMsg(msg, "Video uploaded, the server is checking the file (ffprobe)…", "info");
       } else {
         bar.value = (loaded / total) * 100;
         text.textContent = `${fmtBytes(loaded)} / ${fmtBytes(total)} (${Math.floor(bar.value)}%)`;
       }
     });
-    setMsg(msg, "Видео принято, извлечение кадров…", "ok");
+    setMsg(msg, "Video accepted, extracting frames…", "ok");
     $("video-file").value = "";
     showRecommendation();
     if (gen === generation) {
@@ -523,13 +523,13 @@ function renderVideo(v) {
   $("vi-id").textContent = v.video_id;
   setBadge($("vi-status"), v.status);
   $("vi-name").textContent = `${v.original_filename} (${fmtBytes(v.size_bytes)})`;
-  $("vi-duration").textContent = v.duration_s == null ? "—" : `${fmtNumber(v.duration_s)} с`;
+  $("vi-duration").textContent = v.duration_s == null ? "—" : `${fmtNumber(v.duration_s)} s`;
   $("vi-fps").textContent = fmtNumber(v.fps, 3);
   $("vi-res").textContent = v.width && v.height ? `${v.width} × ${v.height}` : "—";
   $("vi-total").textContent = v.total_frames ?? "—";
-  $("vi-extracted").textContent = `${v.extracted_frame_count} из запрошенных ${v.requested_frame_count}`
-    + (v.frame_count_source === "recommended" ? " (рекомендуемое число)" : "")
-    + (v.dropped_duplicates ? `, почти одинаковых пропущено: ${v.dropped_duplicates}` : "");
+  $("vi-extracted").textContent = `${v.extracted_frame_count} of ${v.requested_frame_count} requested`
+    + (v.frame_count_source === "recommended" ? " (recommended number)" : "")
+    + (v.dropped_duplicates ? `, near-duplicates skipped: ${v.dropped_duplicates}` : "");
   $("vi-error").textContent = v.error || "";
 }
 
@@ -547,11 +547,11 @@ async function pollVideo(videoId, gen) {
     if (gen !== generation) return;
     renderVideo(v);
     if (v.status === "done") {
-      setMsg(msg, "Кадры извлечены", "ok");
+      setMsg(msg, "Frames extracted", "ok");
       return loadFrames(videoId, gen);
     }
     if (v.status === "failed") {
-      setMsg(msg, "Извлечение кадров завершилось ошибкой", "err");
+      setMsg(msg, "Frame extraction failed", "err");
       return;
     }
     await sleep(POLL_MS);
@@ -579,7 +579,7 @@ async function loadFrames(videoId, gen) {
     const cap = document.createElement("figcaption");
     cap.textContent = f.timestamp_s == null
       ? `#${f.frame_index}`
-      : `#${f.frame_index} · ${fmtNumber(f.timestamp_s)} с`;
+      : `#${f.frame_index} · ${fmtNumber(f.timestamp_s)} s`;
     fig.append(img, cap);
     return fig;
   });
@@ -591,13 +591,13 @@ async function loadFrames(videoId, gen) {
 // ---------------------------------------------------------------- spracovanie / processing
 $("process-start").addEventListener("click", async () => {
   const msg = $("process-msg");
-  if (!projectId) return setMsg(msg, "Сначала создайте или откройте проект", "err");
+  if (!projectId) return setMsg(msg, "Create or open a project first", "err");
   const btn = $("process-start");
   btn.disabled = true;
   const gen = generation;
   try {
     const data = await api("POST", projectUrl("/process"));
-    setMsg(msg, "Задача создана, ожидает воркер", "ok");
+    setMsg(msg, "Job created, waiting for a worker", "ok");
     if (gen === generation) {
       store.set(`lastJob:${projectId}`, data.job_id);
       pollJob(data.job_id, gen);
@@ -621,7 +621,7 @@ function fmtMinutes(seconds) {
 function gapText(gap) {
   const where = gap.start_s == null ? `${gap.first} … ${gap.last}`
     : `${fmtVideoTime(gap.start_s)}–${fmtVideoTime(gap.end_s)}`;
-  return `${where} (кадров: ${gap.images})`;
+  return `${where} (frames: ${gap.images})`;
 }
 
 // SK: Správu majú len úlohy s rekonštrukciou; testovací worker nemá čo zobraziť.
@@ -635,12 +635,12 @@ async function showReport(jobId, gen) {
   }
   if (gen !== generation || r.registered_images == null) return;
   const rows = [
-    ["Камеры", `${r.registered_images} из ${r.input_images}`],
-    ["Не вошли в сцену", r.gaps.length ? r.gaps.map(gapText).join(", ") + ". Эти места стоит доснять." : "—"],
+    ["Cameras", `${r.registered_images} of ${r.input_images}`],
+    ["Not in the scene", r.gaps.length ? r.gaps.map(gapText).join(", ") + ". Film these places again." : "—"],
     ["PSNR / SSIM", `${fmtNumber(r.psnr)} dB / ${fmtNumber(r.ssim, 3)}`],
-    ["Туман перед точками", r.fog_share == null ? "—" : `${fmtNumber(r.fog_share * 100, 1)} %`],
-    ["Гауссиан", r.gaussians == null ? "—" : r.gaussians.toLocaleString()],
-    ["COLMAP / обучение", `${fmtMinutes(r.colmap_time_s)} / ${fmtMinutes(r.train_time_s)} мин`],
+    ["Fog in front of points", r.fog_share == null ? "—" : `${fmtNumber(r.fog_share * 100, 1)} %`],
+    ["Gaussians", r.gaussians == null ? "—" : r.gaussians.toLocaleString()],
+    ["COLMAP / training", `${fmtMinutes(r.colmap_time_s)} / ${fmtMinutes(r.train_time_s)} min`],
   ];
   $("job-report").replaceChildren(...rows.flatMap(([name, value]) => {
     const dt = document.createElement("dt");
@@ -673,12 +673,12 @@ async function pollJob(jobId, gen) {
     $("job-result-link").href = `/processing-jobs/${encodeURIComponent(job.id)}/result`;
 
     if (job.status === "completed") {
-      setMsg(msg, "Обработка завершена", "ok");
+      setMsg(msg, "Processing finished", "ok");
       return showReport(job.id, gen);
     }
-    if (job.status === "failed") return setMsg(msg, "Обработка завершилась ошибкой", "err");
-    if (job.status === "pending") setMsg(msg, "Ожидает воркер (pending)", "info");
-    if (job.status === "processing") setMsg(msg, "Воркер обрабатывает задачу…", "info");
+    if (job.status === "failed") return setMsg(msg, "Processing failed", "err");
+    if (job.status === "pending") setMsg(msg, "Waiting for a worker (pending)", "info");
+    if (job.status === "processing") setMsg(msg, "The worker is processing the job…", "info");
     await sleep(POLL_MS);
   }
 }
