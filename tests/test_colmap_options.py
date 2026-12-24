@@ -13,15 +13,29 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "gpu"))
 import colmap_reference  # noqa: E402
 
 
-def test_feature_and_matcher_types_belong_together():
-    extraction, matching = colmap_reference.feature_options("aliked")
-    assert extraction.type == pycolmap.FeatureExtractorType.ALIKED_N16ROT
-    assert matching.type == pycolmap.FeatureMatcherType.ALIKED_LIGHTGLUE
-    extraction, matching = colmap_reference.feature_options("sift")
-    assert extraction.type == pycolmap.FeatureExtractorType.SIFT
-    assert matching.type == pycolmap.FeatureMatcherType.SIFT_BRUTEFORCE
+def test_aliked_uses_the_colmap_program(tmp_path, monkeypatch):
+    # SK: náhrada programu iba zapíše argumenty / EN: the stand-in program only records its arguments
+    program, calls = tmp_path / "colmap", tmp_path / "calls"
+    program.write_text(f"""#!/bin/sh
+if [ "$1" = help ]; then echo "COLMAP 4.2.1 (Commit x without GPU support)"; else echo "$@" >> {calls}; fi
+""")
+    program.chmod(0o755)
+    monkeypatch.setenv("COLMAP_BIN", str(program))
+    *_, used = colmap_reference.extract_and_match("aliked", tmp_path / "database.db", "images", "masks")
+    extract, match = calls.read_text().splitlines()
+    assert extract.startswith("feature_extractor") and match.startswith("exhaustive_matcher")
+    assert "ALIKED_N16ROT" in extract and "--ImageReader.mask_path masks" in extract
+    assert "--FeatureExtraction.use_gpu 0" in extract and "--FeatureMatching.use_gpu 0" in match
+    assert "ALIKED_LIGHTGLUE" in match
+    assert used["program"].startswith("COLMAP 4.2.1")
+
+
+def test_missing_program_and_unknown_features_are_reported(tmp_path, monkeypatch):
+    monkeypatch.setenv("COLMAP_BIN", str(tmp_path / "missing"))
+    with pytest.raises(RuntimeError, match="COLMAP_BIN"):
+        colmap_reference.extract_and_match("aliked", tmp_path / "database.db", "images")
     with pytest.raises(ValueError):
-        colmap_reference.feature_options("orb")
+        colmap_reference.extract_and_match("orb", tmp_path / "database.db", "images")
 
 
 def test_sift_reconstruction_of_a_textured_corner(tmp_path, monkeypatch):
