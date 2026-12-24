@@ -80,11 +80,11 @@ BACKEND_URL=<адрес> WORKER_TOKEN=<строка> WORKER_PIPELINE=3dgs python
 | `JOB_STALE_HOURS` | бэкенд | задача в `processing` дольше этого (по умолчанию 12 ч — лимит сессии Kaggle) при следующем `claim` возвращается в очередь, старый результат стирается |
 | `BACKEND_URL`, `WORKER_WORKSPACE` | воркер | адрес бэкенда, рабочая папка |
 | `WORKER_PIPELINE` | воркер | `test` (по умолчанию) — только `metadata.json`; `3dgs` — `backend/worker/pipeline.py`: `gpu/colmap_reference.py` → самая большая модель → `gpu/train_3dgs.py` |
-| `TRAIN_STEPS`, `TRAIN_DOWNSCALE` | воркер | 30000 и 4 — как в экспериментах |
+| `TRAIN_STEPS`, `TRAIN_DOWNSCALE` | worker | 30000 and `auto` (long side about 1000 px: 1080p → 2, 4K → 4) |
 
 Готовый ноутбук для Colab: `gpu/colab_worker.ipynb`. Архив воркер отправляет частями по 50 МБ (`POST /processing-jobs/{id}/result/parts`): после обрыва повторяется только одна часть.
 
-`result.zip` при `3dgs`: `point_cloud.ply`, `metrics.json`, `renders/*.png`, `colmap_run.json`, `logs/colmap.log`, `logs/train.log`.
+`result.zip` for `3dgs`: `point_cloud.ply`, `metrics.json`, `renders/*.png`, `colmap_run.json`, `scene_transform.json`, `logs/colmap.log`, `logs/train.log`, `logs/level.log`.
 
 Проверено: полный путь с `WORKER_PIPELINE=test` и токеном (бэкенд на SQLite, worker через HTTP: 401 без токена, claim → input.zip → result → completed). Конвейер `3dgs` проверен тестами с подменой обоих GPU-шагов (`tests/test_worker_pipeline.py`); **на настоящем GPU ещё не запускался.**
 

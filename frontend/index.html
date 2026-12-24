@@ -424,7 +424,7 @@ function videoDuration(file) {
   });
 }
 
-// Правило считает сервер. Если браузер не читает формат, число станет известно после загрузки.
+// The server applies the rule. If the browser cannot read the format, the number is known after the upload.
 async function showRecommendation() {
   const file = $("video-file").files[0];
   $("frame-recommended").textContent = "";
@@ -435,7 +435,7 @@ async function showRecommendation() {
   if (seconds) {
     try {
       r = await api("GET", `/videos/recommended-frame-count?duration_s=${seconds}`);
-    } catch { /* число определит сервер при загрузке */ }
+    } catch { /* the server will set the number on upload */ }
   }
   if ($("video-file").files[0] !== file) return;
   if (!r) {
