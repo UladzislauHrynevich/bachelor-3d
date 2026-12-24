@@ -1,4 +1,6 @@
-// Draws other people's cameras and everyone's markers over the picture. A flat overlay, because in server mode the
+// SK: Kreslí cez obraz kamery ostatných a značky všetkých. Je to plochá vrstva, lebo v režime servera má prehliadač iba
+// JPEG bez hĺbky: veci za stenou cez ňu vidno.
+// EN: Draws other people's cameras and everyone's markers over the picture. A flat overlay, because in server mode the
 // browser has only a JPEG without depth: things behind a wall are visible through it.
 
 import * as THREE from "three";
@@ -8,7 +10,8 @@ export type Avatar = { pos: THREE.Vector3; rot: THREE.Quaternion; color: string;
 export type Marker = { pos: THREE.Vector3; color: string; name: string };
 type P2 = { x: number; y: number };
 
-/** Where an image of the given aspect lies inside w×h with object-fit: contain. */
+/** SK: Kde leží obraz s daným pomerom strán vo w×h pri object-fit: contain.
+ *  EN: Where an image of the given aspect lies inside w×h with object-fit: contain. */
 export function containRect(w: number, h: number, aspect: number): Rect {
   const rw = Math.min(w, h * aspect), rh = rw / aspect;
   return { x: (w - rw) / 2, y: (h - rh) / 2, w: rw, h: rh };
@@ -16,31 +19,36 @@ export function containRect(w: number, h: number, aspect: number): Rect {
 
 export const toCamera = (p: THREE.Vector3, cam: THREE.PerspectiveCamera) => p.clone().applyMatrix4(cam.matrixWorldInverse);
 
-/** Point in camera coordinates (in front: z < 0) → pixel. */
+/** Bod v súradniciach kamery (vpredu: z < 0) → pixel. / Point in camera coordinates (in front: z < 0) → pixel. */
 export function toPixel(c: THREE.Vector3, cam: THREE.PerspectiveCamera, r: Rect): P2 {
   const half = Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2);
   return { x: r.x + r.w / 2 * (1 + c.x / (-c.z * half * cam.aspect)), y: r.y + r.h / 2 * (1 - c.y / (-c.z * half)) };
 }
 
-/** Segment in pixels, cut at the plane `near` in front of the camera; null when it is all behind. */
+/** SK: Úsečka v pixeloch, orezaná rovinou `near` pred kamerou; null, ak je celá za ňou.
+ *  EN: Segment in pixels, cut at the plane `near` in front of the camera; null when it is all behind. */
 export function segment(a: THREE.Vector3, b: THREE.Vector3, near: number, cam: THREE.PerspectiveCamera, r: Rect): [P2, P2] | null {
   if (a.z > -near && b.z > -near) return null;
   const cut = (inside: THREE.Vector3, out: THREE.Vector3) => out.z <= -near ? out : inside.clone().lerp(out, (-near - inside.z) / (out.z - inside.z));
   return [toPixel(cut(b, a), cam, r), toPixel(cut(a, b), cam, r)];
 }
 
-/** Marker outside the picture: a place at its edge and the direction to turn. */
+/** SK: Značka mimo obrazu: miesto na jeho okraji a smer, kam sa otočiť.
+ *  EN: Marker outside the picture: a place at its edge and the direction to turn. */
 export function edge(c: THREE.Vector3, r: Rect, margin: number): P2 & { angle: number } {
   const len = Math.hypot(c.x, c.y);
-  const dx = len ? c.x / len : 1, dy = len ? -c.y / len : 0; // screen y goes down
+  const dx = len ? c.x / len : 1, dy = len ? -c.y / len : 0; // os y obrazovky ide nadol / screen y goes down
   const k = Math.min((r.w / 2 - margin) / Math.abs(dx || 1e-9), (r.h / 2 - margin) / Math.abs(dy || 1e-9));
   return { x: r.x + r.w / 2 + dx * k, y: r.y + r.h / 2 + dy * k, angle: Math.atan2(dy, dx) };
 }
 
-// camera symbol: apex, four corners of the picture plane, a triangle showing which way is up
+// SK: symbol kamery: vrchol, štyri rohy roviny obrazu, trojuholník ukazuje, kde je hore
+// EN: camera symbol: apex, four corners of the picture plane, a triangle showing which way is up
 const SHAPE = [[0, 0, 0], [-.8, -.5, -1], [.8, -.5, -1], [.8, .5, -1], [-.8, .5, -1], [-.3, .6, -1], [.3, .6, -1], [0, 1, -1]].map((v) => new THREE.Vector3(...v));
 const LINES = [[0, 1], [0, 2], [0, 3], [0, 4], [1, 2], [2, 3], [3, 4], [4, 1], [5, 6], [6, 7], [7, 5]];
-const SIZE = 0.06; // of the distance: the size of the scene is unknown in server mode, so the symbol has a constant size on screen
+// SK: podiel vzdialenosti: v režime servera nepoznáme veľkosť scény, preto má symbol na obrazovke stálu veľkosť
+// EN: of the distance: the size of the scene is unknown in server mode, so the symbol has a constant size on screen
+const SIZE = 0.06;
 
 const inside = (p: P2, r: Rect) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
 
@@ -53,21 +61,24 @@ function label(g: CanvasRenderingContext2D, text: string, x: number, y: number, 
   g.fillText(text, x, y);
 }
 
-/** `cam` is the camera of the picture on screen; its matrices must be up to date. */
+/** SK: `cam` je kamera obrazu na obrazovke; jej matice musia byť aktuálne.
+ *  EN: `cam` is the camera of the picture on screen; its matrices must be up to date. */
 export function drawOverlay(g: CanvasRenderingContext2D, cam: THREE.PerspectiveCamera, r: Rect, avatars: Avatar[], markers: Marker[]) {
   g.save();
   g.beginPath(); g.rect(r.x, r.y, r.w, r.h); g.clip();
   g.font = "12px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round";
   for (const a of avatars) {
     const apex = toCamera(a.pos, cam), dist = apex.length();
-    if (dist < 1e-6) continue; // the same place as mine, e.g. right after opening the link
+    // rovnaké miesto ako ja, napr. hneď po otvorení odkazu / the same place as mine, e.g. right after opening the link
+    if (dist < 1e-6) continue;
     const pts = SHAPE.map((v) => toCamera(v.clone().multiplyScalar(dist * SIZE).applyQuaternion(a.rot).add(a.pos), cam));
     const path = new Path2D();
     for (const [i, j] of LINES) {
       const s = segment(pts[i], pts[j], dist * 0.02, cam, r);
       if (s) { path.moveTo(s[0].x, s[0].y); path.lineTo(s[1].x, s[1].y); }
     }
-    g.strokeStyle = "#000a"; g.lineWidth = 5; g.stroke(path); // dark edge: readable on a light scene too
+    // tmavý okraj: čitateľné aj na svetlej scéne / dark edge: readable on a light scene too
+    g.strokeStyle = "#000a"; g.lineWidth = 5; g.stroke(path);
     g.strokeStyle = a.color; g.lineWidth = 2; g.stroke(path);
     const p = apex.z < 0 ? toPixel(apex, cam, r) : null;
     if (p && inside(p, r)) label(g, a.name, p.x, p.y + 20, a.color, r);

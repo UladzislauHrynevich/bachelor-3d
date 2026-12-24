@@ -25,7 +25,10 @@ def unit(v):
 
 
 def between(a, b):
-    """Najmenšie otočenie, ktoré prevedie smer a na smer b."""
+    """SK: Najmenšie otočenie, ktoré prevedie smer a na smer b.
+
+    EN: The smallest rotation that turns direction a into direction b.
+    """
     a, b = unit(a), unit(b)
     v = np.cross(a, b)
     K = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
@@ -33,7 +36,7 @@ def between(a, b):
 
 
 def cone(u, deg, n, rng):
-    """n náhodných smerov do deg stupňov od u."""
+    """n náhodných smerov do deg stupňov od u. / n random directions within deg degrees of u."""
     t = np.radians(deg) * np.sqrt(rng.random(n))
     p = rng.random(n) * 2 * np.pi
     v = np.stack([np.sin(t) * np.cos(p), np.sin(t) * np.sin(p), np.cos(t)], 1)
@@ -41,7 +44,10 @@ def cone(u, deg, n, rng):
 
 
 def find_up(N, w, u0, deg=25, seed=0, tol=4):
-    """Smer blízko u0, s ktorým sú normály N (váhy w) rovnobežné (podlaha, stoly) alebo naň kolmé (steny)."""
+    """SK: Smer blízko u0, s ktorým sú normály N (váhy w) rovnobežné (podlaha, stoly) alebo naň kolmé (steny).
+
+    EN: Direction near u0 to which the normals N (weights w) are parallel (floor, tables) or perpendicular (walls).
+    """
     rng = np.random.default_rng(seed)
     if len(N) > 40000:
         i = rng.choice(len(N), 40000, p=w / w.sum())
@@ -62,7 +68,10 @@ def find_up(N, w, u0, deg=25, seed=0, tol=4):
 
 
 def sh_basis(d):
-    """Reálne sférické harmonické stupňa 1 až 3 v poradí a so znamienkami 3DGS."""
+    """SK: Reálne sférické harmonické stupňa 1 až 3 v poradí a so znamienkami 3DGS.
+
+    EN: Real spherical harmonics of degree 1 to 3 in the order and with the signs of 3DGS.
+    """
     x, y, z = d.T
     xx, yy, zz = x * x, y * y, z * z
     return np.stack([
@@ -76,7 +85,10 @@ def sh_basis(d):
 
 
 def rotate(A, R):
-    """Otočí na mieste maticu .ply so 62 stĺpcami (formát INRIA): polohy, SH koeficienty a kvaternióny."""
+    """SK: Otočí na mieste maticu .ply so 62 stĺpcami (formát INRIA): polohy, SH koeficienty a kvaternióny.
+
+    EN: Rotates a 62-column .ply matrix in place (INRIA format): positions, SH coefficients and quaternions.
+    """
     A[:, :3] = A[:, :3] @ R.T
     d = unit(np.random.default_rng(0).normal(size=(400, 3)))
     D = np.linalg.pinv(sh_basis(d @ R.T)) @ sh_basis(d)
@@ -90,7 +102,11 @@ def rotate(A, R):
 
 
 def point_normals(xyz, track_len):
-    """Normály riedkych bodov z 14 najbližších susedov a váhy: rovinné okolie, stopa aspoň 3, nie osamelé body."""
+    """SK: Normály riedkych bodov z 14 najbližších susedov a váhy: rovinné okolie, stopa aspoň 3, nie osamelé body.
+
+    EN: Normals of the sparse points from the 14 nearest neighbours and weights: flat surroundings, track of at least 3,
+    no isolated points.
+    """
     from scipy.spatial import cKDTree
 
     d, nn = cKDTree(xyz).query(xyz, k=14)
@@ -101,12 +117,16 @@ def point_normals(xyz, track_len):
 
 
 def cam_matrix(image):
-    M = image.cam_from_world  # vlastnosť alebo metóda podľa verzie pycolmap
+    # vlastnosť alebo metóda podľa verzie pycolmap / property or method depending on the pycolmap version
+    M = image.cam_from_world
     return (M() if callable(M) else M).matrix()
 
 
 def scene_up(sparse_dir):
-    """Zvislica celej scény; východiskom je mediánový smer „hore“ kamier."""
+    """SK: Zvislica celej scény; východiskom je mediánový smer „hore“ kamier.
+
+    EN: Vertical of the whole scene; it starts from the median "up" direction of the cameras.
+    """
     import pycolmap
 
     rec = pycolmap.Reconstruction(str(sparse_dir))

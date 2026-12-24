@@ -166,7 +166,8 @@ def save_ply(path, params):
 def undistort(sparse_dir, images_dir, work_dir):
     work_dir = Path(work_dir)
     done = work_dir / "DONE"
-    if not done.exists():  # pri viacerých behoch v jednej relácii narovnať len raz
+    # pri viacerých behoch v jednej relácii narovnať len raz / with several runs in one session undistort only once
+    if not done.exists():
         work_dir.mkdir(parents=True, exist_ok=True)
         pycolmap.undistort_images(str(work_dir), str(sparse_dir), str(images_dir))
         done.write_text("ok")
@@ -187,11 +188,14 @@ def main(sparse_dir, images_dir, out_dir, steps=7000, downscale=4, do_undistort=
     if do_undistort:
         t0 = time.perf_counter()
         try:
-            # mimo Kaggle neexistuje /kaggle/temp → narovnanie by zlyhalo a tréning by išiel bez neho
+            # SK: mimo Kaggle neexistuje /kaggle/temp → narovnanie by zlyhalo a tréning by išiel bez neho
+            # EN: outside Kaggle there is no /kaggle/temp → the undistortion would fail and the training would run
+            # without it
             work = os.environ.get("UNDISTORT_DIR") or ("/kaggle/temp/undistorted" if os.path.isdir("/kaggle") else "/tmp/undistorted")
             sparse_dir, images_dir = undistort(sparse_dir, images_dir, work)
             undistorted = True
-        except Exception as e:  # pokračuj bez narovnania, ale zaznamenaj to
+        # pokračuj bez narovnania, ale zaznamenaj to / continue without undistortion, but record it
+        except Exception as e:
             undistort_error = repr(e)
             print("UNDISTORT FAILED, continuing without it:", undistort_error, flush=True)
         t_undist = time.perf_counter() - t0
@@ -221,7 +225,8 @@ def main(sparse_dir, images_dir, out_dir, steps=7000, downscale=4, do_undistort=
     elif train_count and train_count < len(train):
         keep = np.unique(np.round(np.linspace(0, len(train) - 1, train_count)).astype(int))
         train = [train[i] for i in keep]
-    # inicializácia len z bodov viditeľných aspoň na 2 trénovacích snímkach (bez úniku z testovacích pohľadov)
+    # SK: inicializácia len z bodov viditeľných aspoň na 2 trénovacích snímkach (bez úniku z testovacích pohľadov)
+    # EN: initialization only from points visible in at least 2 training images (no leak from the test views)
     train_ids = {d["image_id"] for d in train}
     mask = np.array([sum(i in train_ids for i in set(t)) >= 2 for t in tracks])
     points_all = len(xyz)
@@ -289,7 +294,8 @@ def main(sparse_dir, images_dir, out_dir, steps=7000, downscale=4, do_undistort=
             return colors[0, ..., 0], alphas[0, ..., 0]
         return colors[0].clamp(0, 1), info
 
-    # zahrievací render: prípadná JIT kompilácia gsplat sa nezapočíta do času tréningu
+    # SK: zahrievací render: prípadná JIT kompilácia gsplat sa nezapočíta do času tréningu
+    # EN: warm-up render: a possible JIT compilation of gsplat does not count in the training time
     t0 = time.perf_counter()
     with torch.no_grad():
         render(train[0], 0)
@@ -354,7 +360,8 @@ def main(sparse_dir, images_dir, out_dir, steps=7000, downscale=4, do_undistort=
             pair = torch.cat([gt, img], 1).mul(255).byte().cpu().numpy()
             Image.fromarray(pair).save(out_dir / "renders" / f"{Path(d['name']).stem}.png")
 
-    # PSNR na trénovacích pohľadoch: rozdiel oproti testu ukazuje mieru preučenia
+    # SK: PSNR na trénovacích pohľadoch: rozdiel oproti testu ukazuje mieru preučenia
+    # EN: PSNR on the training views: the difference from the test shows the degree of overfitting
     train_psnrs = []
     with torch.no_grad():
         for d in train:

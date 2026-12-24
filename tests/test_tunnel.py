@@ -1,4 +1,7 @@
-"""Tunely: cloudflared a verejné DNS sú nahradené; chisel sa skúša naozaj, ak je nainštalovaný."""
+"""SK: Tunely: cloudflared a verejné DNS sú nahradené; chisel sa skúša naozaj, ak je nainštalovaný.
+
+EN: Tunnels: cloudflared and public DNS are replaced; chisel is tried for real if it is installed.
+"""
 import os
 import shutil
 import subprocess
@@ -19,7 +22,10 @@ GOOD = 'echo "INF |  https://good-name-here.trycloudflare.com  |" >&2; exec slee
 
 @pytest.fixture
 def cloudflared(tmp_path, monkeypatch):
-    """Falošný cloudflared: pri n-tom spustení vykoná n-tý skript (posledný sa opakuje)."""
+    """SK: Falošný cloudflared: pri n-tom spustení vykoná n-tý skript (posledný sa opakuje).
+
+    EN: Fake cloudflared: the n-th start runs the n-th script (the last one repeats).
+    """
     def install(*scripts):
         for i, script in enumerate(scripts):
             (tmp_path / f"{i}.sh").write_text(script)
@@ -154,7 +160,8 @@ def test_backend_reaches_the_notebook_and_reconnects(monkeypatch):
         relay.start_server()
         connect("worker:wrong", relay.backend_port)
         other = free_port()
-        connect(relay.auth, other)  # správne heslo, ale nepovolený port
+        # správne heslo, ale nepovolený port / correct password, but a port that is not allowed
+        connect(relay.auth, other)
         time.sleep(2)
         assert not relay.connected() and not tunnel._reachable(f"http://127.0.0.1:{other}")
         client = connect(relay.auth, relay.backend_port)

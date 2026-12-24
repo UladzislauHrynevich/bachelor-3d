@@ -1,7 +1,9 @@
 #!/bin/bash
-# Séria E: opakovanie série C (+ 112 snímok) s funkčným resetom nepriehľadnosti (OPACITY_RESET=1).
+# SK: Séria E: opakovanie série C (+ 112 snímok) s funkčným resetom nepriehľadnosti (OPACITY_RESET=1).
 # Kaggle "GPU T4 x2": dva behy naraz, každý na jednej karte. Jedna relácia = jeden seed:
 #   SEEDS=0 bash run_expE.sh     (potom SEEDS=1, SEEDS=2)
+# EN: Series E: series C repeated (+ 112 images) with a working opacity reset (OPACITY_RESET=1). Kaggle "GPU T4 x2": two
+# runs at once, each on one card. One session = one seed: SEEDS=0 bash run_expE.sh, then SEEDS=1, SEEDS=2.
 # SK: V /kaggle/working musia byť train_3dgs.py, geometry.py a splits_uniform.json.
 # EN: /kaggle/working must contain train_3dgs.py, geometry.py and splits_uniform.json.
 set -u
@@ -13,7 +15,9 @@ echo "SPARSE=$SPARSE IMAGES=$IMAGES"
 pip install -q gsplat==1.5.3 pycolmap==4.2.1
 export OPACITY_RESET=1
 
-# Prvý krátky beh skompiluje CUDA jadrá a narovná snímky, aby si to dva procesy nerobili navzájom.
+# SK: Prvý krátky beh skompiluje CUDA jadrá a narovná snímky, aby si to dva procesy nerobili navzájom.
+# EN: The first short run compiles the CUDA kernels and undistorts the images, so that two processes do not do it at the
+# same time.
 CUDA_VISIBLE_DEVICES=0 MAX_JOBS=4 python $W/train_3dgs.py "$SPARSE" "$IMAGES" $W/warmup 100 4 1 50 > $W/logs/warmup.log 2>&1 \
   || { tail -30 $W/logs/warmup.log; exit 1; }
 

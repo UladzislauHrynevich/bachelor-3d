@@ -15,7 +15,8 @@ def test_stored_names_keep_capture_order(tmp_path, monkeypatch):
     names = [f"P{1180141 + i}.JPG" for i in range(40)]
     stored = [project_manager.add_image("p", upload(n)).name for n in names]
     assert stored == sorted(stored)
-    # every 8th image of the capture sequence is still the test view
+    # SK: každá 8. snímka v poradí snímania je stále testovací pohľad
+    # EN: every 8th image of the capture sequence is still the test view
     assert make_splits(stored)["test"] == stored[::8]
 
 

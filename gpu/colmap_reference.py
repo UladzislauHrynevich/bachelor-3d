@@ -56,7 +56,8 @@ def main(image_dir: Path, out_dir: Path, num_threads: int = -1):
     assert not database.exists(), f"{database} už existuje, použi prázdny výstupný priečinok"
     images = sorted(p.name for p in image_dir.iterdir() if p.suffix.lower() in {".jpg", ".jpeg", ".png"})
 
-    # počet vlákien neovplyvňuje výsledok, iba rýchlosť a RAM (12 vlákien x plné rozlíšenie ~10 GB)
+    # SK: počet vlákien neovplyvňuje výsledok, iba rýchlosť a RAM (12 vlákien x plné rozlíšenie ~10 GB)
+    # EN: the number of threads does not affect the result, only speed and RAM (12 threads x full resolution ~10 GB)
     features = os.environ.get("FEATURES") or "sift"
     extraction, matching = feature_options(features, num_threads)
     _, t_extract = timed(pycolmap.extract_features, database, image_dir,

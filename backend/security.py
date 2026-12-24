@@ -1,8 +1,14 @@
-"""Jednoduchá ochrana endpointov, ktoré volá GPU worker.
+"""SK: Jednoduchá ochrana endpointov, ktoré volá GPU worker.
 
 Ak je nastavená premenná WORKER_TOKEN, endpointy workera vyžadujú hlavičku
 `Authorization: Bearer <WORKER_TOKEN>`. Bez nej (lokálny vývoj, testy) sú otvorené.
 Potrebné vtedy, keď sa backend zverejní cez tunel, aby sa k nemu dostal worker na Kaggli.
+
+EN: Simple protection of the endpoints called by the GPU worker.
+
+If the variable WORKER_TOKEN is set, the worker endpoints require the header
+`Authorization: Bearer <WORKER_TOKEN>`. Without it (local development, tests) they are open.
+Needed when the backend is published through a tunnel so that a worker on Kaggle can reach it.
 """
 import os
 import secrets

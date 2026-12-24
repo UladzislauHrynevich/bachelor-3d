@@ -1,290 +1,292 @@
-# Viewer (клиентский рендер 3DGS)
+# Viewer (client-side 3DGS rendering)
 
-Код: [`viewer/`](../viewer/). Запуск: `cd viewer && npm install && npm run dev` → http://localhost:5173; `npm test` — самопроверка `src/ply.ts`.
+Code: [`viewer/`](../viewer/). Start: `cd viewer && npm install && npm run dev` → http://localhost:5173; `npm test` runs the self-checks of the modules without a browser.
 
-Роль в работе (решение автора 2026-12-04): клиентский вариант вьюера (рендер в браузере), который сравнивается по латентности с серверным (рендер gsplat на GPU в Colab/Kaggle, доступ через туннель). Измеряются: motion-to-photon, время рендера кадра / FPS, разбивка задержки по этапам.
+Role in the thesis (author's decision, 2026-12-04): the client variant of the viewer (rendering in the browser), compared by latency with the server variant (gsplat rendering on a GPU in Colab/Kaggle, reached through a tunnel). Measured: motion-to-photon, frame render time / FPS, breakdown of the delay by stage.
 
-Статус: загрузка, управление позой камеры (x, y, z, yaw, pitch), запись замеров в CSV, обрезка PLY, серверный режим (кадры с `render_server.py`) и облёт по фиксированной траектории для сравнения режимов. Проверено в headless Chromium без GPU (SwiftShader) — см. раздел 4.
+Status: loading, camera pose control (x, y, z, yaw, pitch), recording of measurements to CSV, PLY cropping, server mode (frames from `render_server.py`) and an orbit along a fixed path for comparing the modes. Checked in headless Chromium without a GPU (SwiftShader), see section 4.
 
-## 1. Обзор
+The labels in the interface are in Russian; this document names the controls by their function.
 
-### Контекст
+## 1. Overview
 
-3D Gaussian Splatting (Kerbl et al., SIGGRAPH 2023) представляет сцену набором
-анизотропных трёхмерных гауссиан: позиция, масштаб, поворот, непрозрачность и цвет
-в виде коэффициентов сферических гармоник. Сцены, обученные по фото или видео,
-обычно содержат «мусор»: полупрозрачные гауссианы-флоатеры и далёкий фон, который
-не нужен в итоговой сцене.
+### Context
 
-### Цель
+3D Gaussian Splatting (Kerbl et al., SIGGRAPH 2023) represents a scene as a set
+of anisotropic 3D Gaussians: position, scale, rotation, opacity and colour in
+the form of spherical harmonics coefficients. Scenes trained from photos or
+video usually contain clutter: semi-transparent floaters and a distant
+background that is not needed in the final scene.
 
-Сделать браузерный инструмент, который без установки и без GPU с CUDA позволяет:
+### Goal
 
-1. открыть сцену 3DGS в распространённых форматах;
-2. осмотреть её в реальном времени;
-3. удалить лишние гауссианы по области (ограничивающий параллелепипед) и по порогу непрозрачности;
-4. сохранить результат в исходном формате без потери атрибутов.
+Build a browser tool that, without installation and without a CUDA GPU, can:
 
-### Границы текущей версии (MVP)
+1. open a 3DGS scene in the common formats;
+2. inspect it in real time;
+3. remove unwanted Gaussians by region (bounding box) and by an opacity threshold;
+4. save the result in the original format without losing attributes.
 
-| Входит | Не входит (пока) |
+### Limits of the current version (MVP)
+
+| Included | Not included (yet) |
 |---|---|
-| Просмотр PLY, SPLAT, SPZ, KSPLAT, SOG | Редактирование не-PLY форматов |
-| Обрезка по осевому параллелепипеду | Произвольный поворот рамки, выделение кистью |
-| Фильтр по непрозрачности | Отмена/повтор отдельных операций |
-| Экспорт PLY с сохранением всех свойств | Сжатие (SPZ/SOG) при экспорте |
+| Viewing PLY, SPLAT, SPZ, KSPLAT, SOG | Editing formats other than PLY |
+| Cropping by an axis-aligned box | Arbitrary box rotation, brush selection |
+| Opacity filter | Undo/redo of single operations |
+| PLY export that keeps all properties | Compression (SPZ/SOG) on export |
 
-### Технологии
+### Technologies
 
-- **TypeScript + Vite** — сборка и dev-сервер.
-- **three.js** — сцена, камера, управление (OrbitControls).
-- **Spark** (`@sparkjsdev/spark`) — рендерер гауссиан для three.js: сортировка, загрузка форматов.
-- Собственный модуль `src/ply.ts` — чтение, фильтрация и запись PLY.
+- **TypeScript + Vite**: build and dev server.
+- **three.js**: scene and camera.
+- **Spark** (`@sparkjsdev/spark`): Gaussian renderer for three.js, with sorting and loading of the formats.
+- Own module `src/ply.ts`: reading, filtering and writing PLY.
 
-## 2. Архитектура
+## 2. Architecture
 
-### Модули
+### Modules
 
-| Файл | Назначение |
+| File | Purpose |
 |---|---|
-| `index.html` | Разметка и стили: боковая панель, область просмотра |
-| `src/main.ts` | Сцена, камера, UI, загрузка файлов, связь UI ↔ фильтр ↔ рендер |
-| `src/ply.ts` | Чистые функции без зависимостей от DOM/WebGL: `parsePly`, `filterPly`, `bounds` |
-| `src/ply.test.ts` | Самопроверка `ply.ts` на синтетическом файле |
-| `src/metrics.ts` | Запись замеров по кадрам, CSV, среднее / медиана / p95 |
-| `src/metrics.test.ts` | Самопроверка `metrics.ts`: формат CSV и перцентили |
-| `src/remote.ts` | Серверный режим: URL запроса, разбор заголовков времени, `RemoteView` (несколько запросов сразу, свежая поза, устаревшие кадры отбрасываются), траектория облёта |
-| `src/inflight.ts` | Сколько запросов держать сразу: подбор по измеренному RTT |
-| `src/remote.test.ts` | Самопроверка `remote.ts`: URL, заголовки, облёт |
-| `src/route.ts`, `src/route.test.ts` | Маршрут съёмки: поза по времени, сдвиг вбок, расстояние до ближайшей камеры съёмки; самопроверка |
-| `src/session.ts`, `src/overlay.ts`, `src/session.test.ts` | Совместный просмотр: обмен камерами и метками, их рисование поверх кадра; самопроверка |
-| `src/tilt.ts`, `src/tilt.test.ts` | Выравнивание горизонта; самопроверка |
+| `index.html` | Markup and styles: side panel, view area |
+| `src/main.ts` | Scene, camera, UI, file loading, link between UI, filter and rendering |
+| `src/ply.ts` | Pure functions without DOM/WebGL dependencies: `parsePly`, `filterPly`, `bounds` |
+| `src/ply.test.ts` | Self-check of `ply.ts` on a synthetic file |
+| `src/metrics.ts` | Per-frame measurements, CSV, mean / median / p95 |
+| `src/metrics.test.ts` | Self-check of `metrics.ts`: CSV format and percentiles |
+| `src/remote.ts` | Server mode: request URL, parsing of the timing headers, `RemoteView` (several requests at once, newest pose, late frames are dropped), orbit path |
+| `src/inflight.ts` | How many requests to keep in flight: chosen from the measured RTT |
+| `src/remote.test.ts` | Self-check of `remote.ts`: URL, headers, orbit |
+| `src/route.ts`, `src/route.test.ts` | Filming route: pose by time, sideways shift, distance to the nearest filming camera; self-check |
+| `src/session.ts`, `src/overlay.ts`, `src/session.test.ts` | Shared viewing: exchange of cameras and markers, drawing them over the frame; self-check |
+| `src/tilt.ts`, `src/tilt.test.ts` | Horizon levelling; self-check |
 
-`ply.ts` специально отделён от рендера: его можно тестировать в Node и
-переиспользовать (например, в CLI-утилите).
+`ply.ts` is kept separate from rendering on purpose: it can be tested in Node
+and reused (for example in a CLI tool).
 
-### Поток данных
+### Data flow
 
 ```
 File (drag&drop / input)
   └─ ArrayBuffer
        ├─ parsePly ──► Ply { header, count, stride, offsets, body }
-       │                 └─ bounds ──► диапазоны ползунков, кадрирование камеры
-       └─ SplatMesh(fileBytes) ──► рендер исходной сцены
+       │                 └─ bounds ──► slider ranges, camera framing
+       └─ SplatMesh(fileBytes) ──► rendering of the original scene
 
-Изменение ползунка
-  ├─ сразу: обновить рамку (Box3Helper)
-  └─ через 300 мс (debounce): filterPly(Ply, Filter) ──► новые байты PLY
-                                 └─ новый SplatMesh, старый освобождается (dispose)
+Slider change
+  ├─ at once: update the box (Box3Helper)
+  └─ after 300 ms (debounce): filterPly(Ply, Filter) ──► new PLY bytes
+                                 └─ new SplatMesh, the old one is released (dispose)
 
-Экспорт: filterPly ──► Blob ──► скачивание *_cropped.ply
+Export: filterPly ──► Blob ──► download of *_cropped.ply
 ```
 
-### Ключевые решения
+### Key decisions
 
-- **Неразрушающее редактирование.** Исходный буфер не меняется; каждый раз
-  фильтр применяется к оригиналу. «Сброс» сводится к возврату параметров.
-- **Фильтрация на CPU по сырым байтам.** Записи копируются целиком, поэтому
-  сохраняются все свойства (включая `f_rest_*`, нормали, нестандартные поля).
-- **Система координат.** Сцены INRIA/COLMAP имеют ось Y вниз. Сцена и рамка
-  лежат в общей группе, повёрнутой на 180° вокруг X, поэтому рамка задаётся
-  в координатах файла и совпадает с тем, что попадает в экспорт.
-- **Пересоздание SplatMesh** вместо GPU-модификаторов Spark: проще и даёт
-  точное совпадение «что видишь — то экспортируешь». Цена — задержка
-  при перестроении на больших сценах (ещё не измерена в браузере).
+- **Non-destructive editing.** The original buffer does not change; the filter
+  is always applied to the original. A reset only restores the parameters.
+- **Filtering on the CPU over raw bytes.** Records are copied whole, so all
+  properties are kept (including `f_rest_*`, normals and non-standard fields).
+- **Coordinate system.** INRIA/COLMAP scenes have the Y axis pointing down. The
+  scene and the box are in one group rotated by 180° around X, so the box is
+  given in file coordinates and matches what is exported.
+- **Recreating the SplatMesh** instead of Spark GPU modifiers: simpler, and what
+  is seen is exactly what is exported. The price is a delay when large scenes
+  are rebuilt (not measured in the browser yet).
 
-## 3. Формат PLY и алгоритм фильтрации
+## 3. PLY format and filtering algorithm
 
-### Формат
+### Format
 
-Файл 3DGS в формате INRIA — бинарный PLY (`binary_little_endian`) с одним
-элементом `vertex`. Заголовок перечисляет свойства по порядку; каждая гауссиана —
-запись фиксированной длины (stride). Типичный набор (62 float = 248 байт):
+A 3DGS file in the INRIA format is a binary PLY (`binary_little_endian`) with one
+element `vertex`. The header lists the properties in order; each Gaussian is a
+record of fixed length (stride). The typical set (62 floats = 248 bytes):
 
-| Свойства | Смысл |
+| Properties | Meaning |
 |---|---|
-| `x y z` | центр |
-| `nx ny nz` | нормали (обычно нули) |
-| `f_dc_0..2` | цвет, SH степени 0 |
-| `f_rest_0..44` | SH степеней 1–3 |
-| `opacity` | непрозрачность в логит-пространстве: α = 1 / (1 + e^(−v)) |
-| `scale_0..2` | логарифм масштаба |
-| `rot_0..3` | кватернион |
+| `x y z` | centre |
+| `nx ny nz` | normals (usually zeros) |
+| `f_dc_0..2` | colour, SH degree 0 |
+| `f_rest_0..44` | SH degrees 1–3 |
+| `opacity` | opacity in logit space: α = 1 / (1 + e^(−v)) |
+| `scale_0..2` | logarithm of the scale |
+| `rot_0..3` | quaternion |
 
-### Чтение
+### Reading
 
-1. Декодировать первые 64 КБ как текст, найти `end_header\n`.
-2. Пройти по строкам заголовка: для каждого `property` элемента `vertex`
-   запомнить смещение и прибавить размер типа к stride.
-3. Тело — `count × stride` байт сразу после заголовка.
+1. Decode the first 64 KB as text and find `end_header\n`.
+2. Go through the header lines: for each `property` of the element `vertex`
+   remember the offset and add the size of the type to the stride.
+3. The body is `count × stride` bytes right after the header.
 
-Не поддерживаются (явная ошибка, файл открывается только для просмотра):
-ASCII и big-endian, несколько элементов, list-свойства.
+Not supported (explicit error, the file opens for viewing only):
+ASCII and big-endian, several elements, list properties.
 
-### Фильтрация
+### Filtering
 
-Для каждой записи i (DataView, little-endian):
+For each record i (DataView, little-endian):
 
 ```
-оставить(i) = min ≤ (x,y,z) ≤ max  И  opacity_logit ≥ logit(α_min)
+keep(i) = min ≤ (x,y,z) ≤ max  AND  opacity_logit ≥ logit(α_min)
 ```
 
-Порог переводится в логит один раз: logit(α) = ln(α / (1 − α)).
-Так не нужно считать сигмоиду для каждой гауссианы, а результат тот же,
-потому что сигмоида монотонна.
+The threshold is converted to a logit once: logit(α) = ln(α / (1 − α)).
+The sigmoid then does not have to be computed for each Gaussian, and the result
+is the same because the sigmoid is monotonic.
 
-Прошедшие записи копируются подряд в выходной буфер, в заголовке
-меняется только `element vertex N`.
+Records that pass are copied one after another into the output buffer; in the
+header only `element vertex N` changes.
 
-Сложность — O(n) по времени и O(n) по памяти (выходной буфер).
+Complexity: O(n) in time and O(n) in memory (output buffer).
 
-### Измерения
+### Measurements
 
-| Сцена | Гауссиан | Размер | parse + bounds + filter (Node 20) | Осталось при α ≥ 0.1 |
+| Scene | Gaussians | Size | parse + bounds + filter (Node 20) | Left at α ≥ 0.1 |
 |---|---|---|---|---|
-| `point_cloud.ply` | 696 610 | 173 МБ | ~104 мс | 409 455 (58.8 %) |
+| `point_cloud.ply` | 696 610 | 173 MB | ~104 ms | 409 455 (58.8 %) |
 
-В этой сцене 41 % гауссиан имеют α < 0.1, поэтому один только фильтр
-по непрозрачности уменьшает файл почти вдвое.
+In this scene 41 % of the Gaussians have α < 0.1, so the opacity filter alone
+makes the file almost half the size.
 
-### Проверка корректности
+### Correctness check
 
-`npm test` собирает синтетический PLY из 3 точек, проверяет количество,
-границы, обрезку по рамке и по α, повторное чтение результата и отказ на ASCII-PLY.
+`npm test` builds a synthetic PLY of 3 points and checks the count, the bounds,
+cropping by the box and by α, reading the result again, and the refusal of an ASCII PLY.
 
-## 4. Управление камерой и замеры
+## 4. Camera control and measurements
 
-### Поза камеры
+### Camera pose
 
-Поза = позиция (x, y, z) в мировых координатах + yaw и pitch в градусах (порядок поворотов YXZ, yaw 0 смотрит вдоль −Z, pitch ограничен ±89°). Roll нет.
+Pose = position (x, y, z) in world coordinates + yaw and pitch in degrees (rotation order YXZ, yaw 0 looks along −Z, pitch is limited to ±89°). There is no roll.
 
-| Ввод | Действие |
+| Input | Action |
 |---|---|
-| W / S, A / D | вперёд-назад, влево-вправо в горизонтальной плоскости (по yaw) |
-| Q / E | вниз / вверх |
-| Shift | скорость ×4 |
-| + / − | базовая скорость ×1,5 / ÷1,5 |
-| поле «скорость» | базовая скорость числом, в единицах сцены в секунду |
-| мышь с зажатой кнопкой | yaw / pitch, 0,2° на пиксель |
-| поля x, y, z, yaw, pitch | точная поза числом |
+| W / S, A / D | forward/back, left/right in the horizontal plane (by yaw) |
+| Q / E | down / up |
+| Shift | speed ×4 |
+| + / − | base speed ×1.5 / ÷1.5 |
+| speed field | base speed as a number, in scene units per second |
+| mouse with the button held | yaw / pitch, 0.2° per pixel |
+| fields x, y, z, yaw, pitch | exact pose as numbers |
 
-Без указаний базовая скорость равна половине радиуса сцены в секунду, а в серверном режиме без локальной сцены 1. Далёкие гауссианы раздувают радиус, и скорость получается слишком большой. Поэтому для сравнений её нужно задать явно: в поле или параметром ссылки `?speed=2`. Заданную так скорость загрузка сцены не меняет.
+If nothing is set, the base speed is half of the scene radius per second, and 1 in server mode without a local scene. Distant Gaussians inflate the radius and the speed becomes too high. For comparisons it must therefore be set explicitly: in the field or with the link parameter `?speed=2`. Loading a scene does not change a speed set this way.
 
-### Что пишется в CSV (одна строка на кадр, кнопки «Запись» / «Скачать CSV»)
+### What is written to the CSV (one row per frame, buttons for recording and for downloading the CSV)
 
-| Колонка | Смысл |
+| Column | Meaning |
 |---|---|
-| `mode` | `client` или `server` |
-| `t_ms` | клиент: `performance.now()` сразу после `renderer.render()`; сервер: JPEG декодирован и нарисован |
-| `dt_ms` | интервал между кадрами = 1000 / FPS. В серверном режиме пусто у первого кадра и у кадра после паузы: пока камера стоит, сервер ничего не рендерит, и это время не считается ни в FPS, ни в сводке. Пауза: сервер свободен, а поза не меняется 200 мс и дольше |
-| `cpu_render_ms` | клиент: время вызова `renderer.render()` на CPU; сервер: декодирование + вывод JPEG |
-| `input_latency_ms` | от самого раннего ещё не отрисованного события ввода (`event.timeStamp`) до `t_ms`; пусто, если ввода не было. В серверном режиме ввод, который не сдвинул камеру, не считается |
-| `x … pitch_deg`, `splats` | поза, для которой отрисован кадр, и число гауссиан (в серверном режиме 0 — сцена на сервере) |
-| `pose_latency_ms` | только сервер: поза стала текущей во вьюере → кадр с этой позой нарисован (работает и при облёте, где нет событий ввода) |
-| `rtt_ms`, `net_ms` | только сервер: запрос отправлен → ответ получен; `net = rtt − server_ms` (сеть + туннель + HTTP) |
-| `server_ms`, `gpu_render_ms`, `readback_ms`, `encode_ms` | только сервер: заголовки `X-Server-Ms`, `X-Render-Ms`, `X-Readback-Ms`, `X-Encode-Ms` |
-| `jpeg_bytes` | только сервер: размер кадра в байтах |
-| `width`, `height` | размер отрисованного кадра в пикселях |
-| `in_flight` | только сервер: сколько запросов разрешалось держать сразу, когда отправлен этот кадр (последняя колонка) |
+| `mode` | `client` or `server` |
+| `t_ms` | client: `performance.now()` right after `renderer.render()`; server: the JPEG is decoded and drawn |
+| `dt_ms` | interval between frames = 1000 / FPS. In server mode it is empty for the first frame and for a frame after a pause: while the camera stands still the server renders nothing, and this time counts neither in the FPS nor in the summary. Pause: the server is free and the pose does not change for 200 ms or longer |
+| `cpu_render_ms` | client: duration of the `renderer.render()` call on the CPU; server: decoding + drawing the JPEG |
+| `input_latency_ms` | from the earliest input event not drawn yet (`event.timeStamp`) to `t_ms`; empty if there was no input. In server mode an input that did not move the camera is not counted |
+| `x … pitch_deg`, `splats` | the pose the frame was rendered for, and the number of Gaussians (0 in server mode, the scene is on the server) |
+| `pose_latency_ms` | server only: the pose became current in the viewer → the frame with this pose is drawn (also works in the orbit, where there are no input events) |
+| `rtt_ms`, `net_ms` | server only: request sent → response received; `net = rtt − server_ms` (network + tunnel + HTTP) |
+| `server_ms`, `gpu_render_ms`, `readback_ms`, `encode_ms` | server only: headers `X-Server-Ms`, `X-Render-Ms`, `X-Readback-Ms`, `X-Encode-Ms` |
+| `jpeg_bytes` | server only: frame size in bytes |
+| `width`, `height` | size of the rendered frame in pixels |
+| `in_flight` | server only: how many requests were allowed at once when this frame was requested (last column) |
 
-Сводка после остановки записи: среднее, медиана (p50), p95 (метод ближайшего ранга).
+Summary after the recording stops: mean, median (p50), p95 (nearest-rank method).
 
-### Ограничения метода (важно для методологии)
+### Limits of the method (important for the methodology)
 
-- `input_latency_ms` — это ввод → **отправка кадра на GPU**, а не ввод → фотоны на экране. Не входят: выполнение на GPU, композитор браузера, vsync, задержка монитора. Настоящий motion-to-photon требует внешнего замера (например, высокоскоростная камера снимает руку и экран).
-- `cpu_render_ms` почти ничего не говорит о стоимости рендера: WebGL выполняется асинхронно, а сортировка гауссиан в Spark идёт в отдельном потоке. В пробном прогоне ниже `cpu_render_ms` ≈ 1 ms при интервале кадра ≈ 5 s. Основная метрика стоимости — `dt_ms`. Время на GPU можно мерить расширением `EXT_disjoint_timer_query_webgl2` (не реализовано).
-- При удержании клавиши события приходят только на нажатие (повторы игнорируются), поэтому латентность для клавиатуры считается по первому кадру после нажатия.
+- `input_latency_ms` is input → **frame submitted to the GPU**, not input → photons on the screen. It does not include execution on the GPU, the browser compositor, vsync and monitor delay. A true motion-to-photon value needs an external measurement (for example a high-speed camera filming the hand and the screen).
+- `cpu_render_ms` says almost nothing about the cost of rendering: WebGL runs asynchronously, and Spark sorts the Gaussians in a separate thread. In the trial run below `cpu_render_ms` ≈ 1 ms with a frame interval of ≈ 5 s. The main cost metric is `dt_ms`. GPU time can be measured with the extension `EXT_disjoint_timer_query_webgl2` (not implemented).
+- While a key is held, only the press produces an event (repeats are ignored), so the keyboard latency is taken from the first frame after the press.
 
-### Облёт (одинаковая траектория для сравнения)
+### Orbit (the same path for comparison)
 
-Кнопка «Облёт» включает запись и проводит камеру по одному кругу вокруг центра сцены (радиус 0,8 × половины диагонали ограничивающего параллелепипеда, высота 0,3 радиуса, взгляд всегда в центр), длительность задаётся в секундах (по умолчанию 20). По окончании круга запись останавливается. Траектория детерминированная (`orbitPose` в `src/remote.ts`, проверена тестом), поэтому клиентский и серверный режим сравниваются на одном и том же движении. В серверном режиме без локальной сцены центр берётся в 3 единицах перед камерой.
+The orbit button (`#orbit`) starts a recording and moves the camera along one circle around the scene centre (radius 0.8 × half of the bounding box diagonal, height 0.3 of the radius, always looking at the centre); the duration is given in seconds (20 by default). The recording stops at the end of the circle. The path is deterministic (`orbitPose` in `src/remote.ts`, covered by a test), so the client and server modes are compared on the same movement. In server mode without a local scene the centre is 3 units in front of the camera.
 
-### Маршрут съёмки (24.12.2026)
+### Filming route (24.12.2026)
 
-Кнопка «Маршрут съёмки» проводит камеру там, где шёл телефон (первый круг, 43,6 с, скорость съёмки), и пишет те же замеры. «Сдвиг» уводит камеру вбок от маршрута, то есть на новые ракурсы. Маршрут лежит в `public/routes/room.json` и подходит только для файлов `level_expX_*` и `level_expY_*`: у них те же координаты. В HUD видно расстояние до ближайшей камеры съёмки (без учёта направления взгляда), в итогах есть средний FPS, худший 1 %, разрешение и GPU.
+The route button (`#route`) moves the camera where the phone went (first circle, 43.6 s, filming speed) and records the same measurements. The shift field moves the camera sideways from the route, that is to novel views. The route is in `public/routes/room.json` and fits only the files `level_expX_*` and `level_expY_*`, which share the same coordinates. The HUD shows the distance to the nearest filming camera (the viewing direction is not considered); the summary contains the mean FPS, the worst 1 %, the resolution and the GPU.
 
-### Выравнивание горизонта (23.12.2026)
+### Horizon levelling (23.12.2026)
 
-Оси COLMAP не привязаны к вертикали, поэтому сцена может быть наклонена. Z / C крутят сцену вокруг направления взгляда, наклон запоминается для имени файла. Работает только в режиме «клиент». Перед «Маршрутом съёмки» наклон сбрасывается, потому что маршрут записан в координатах файла.
+COLMAP axes are not tied to the vertical, so a scene can be tilted. Z / C rotate the scene around the viewing direction; the tilt is remembered for the file name. It works only in client mode. The tilt is reset before the filming route starts, because the route is recorded in file coordinates.
 
-**Не проверено:** обе функции на настоящей модели комнаты, пока только на синтетических сценах.
+**Not verified:** both functions on the real model of the room, so far only on synthetic scenes.
 
-### Пробный прогон (проверка работоспособности, не результат)
+### Trial run (check that it works, not a result)
 
-Headless Chromium 1248 через playwright-core, **без GPU** (SwiftShader, рендер на CPU), окно 1200×750, `point_cloud.ply` (696 610 гауссиан): сцена загрузилась и отрисовалась, мышь изменила yaw, записано 15 кадров, CSV скачан (16 строк с заголовком). Интервал кадра p50 ≈ 5,5 s — это скорость программного рендера, к реальной GPU отношения не имеет. Реальные замеры нужно делать в обычном браузере с GPU.
+Headless Chromium 1248 through playwright-core, **without a GPU** (SwiftShader, rendering on the CPU), window 1200×750, `point_cloud.ply` (696 610 Gaussians): the scene loaded and was drawn, the mouse changed the yaw, 15 frames were recorded, the CSV was downloaded (16 lines with the header). Frame interval p50 ≈ 5.5 s: this is the speed of software rendering and says nothing about a real GPU. Real measurements must be made in a normal browser with a GPU.
 
-## 5. Серверный рендер (`gpu/render_server.py`)
+## 5. Server-side rendering (`gpu/render_server.py`)
 
-Запуск: `gpu/kaggle.ipynb`, раздел 4 (Kaggle, GPU T4, Internet On, **интерактивно**). Сервер грузит `.ply` (формат INRIA) в GPU, прогревает gsplat (первый вызов компилирует CUDA-ядра), открывает Cloudflare quick tunnel, ждёт, пока адрес заработает снаружи, и печатает адрес, токен и готовую ссылку на вьюер. Если туннель упал, открывает новый и печатает новую ссылку.
+Start: `gpu/kaggle.ipynb`, section 4 (Kaggle, GPU T4, Internet On, **interactive**). The server loads the `.ply` (INRIA format) to the GPU, warms up gsplat (the first call compiles the CUDA kernels), opens a Cloudflare quick tunnel, waits until the address works from outside, and prints the address, the token and a ready link to the viewer. If the tunnel goes down, it opens a new one and prints a new link.
 
-| Что | Как |
+| What | How |
 |---|---|
-| Запрос | `GET /render?token&x&y&z&yaw&pitch&w&h&fov&q` — поза в тех же координатах, что и во вьюере |
-| Ответ | JPEG + `X-Render-Ms` (растеризация, с `cuda.synchronize`), `X-Readback-Ms` (GPU → CPU), `X-Encode-Ms` (JPEG через Pillow), `X-Server-Ms` (весь запрос на сервере) |
-| Сеть | клиент считает: полное время запроса − `X-Server-Ms` = сеть + туннель + TLS |
-| Безопасность | адрес туннеля публичный → случайный токен на каждый запуск, проверка параметров (числа конечные, w ≤ 1920, h ≤ 1080, pitch ±90) |
-| Соединение | HTTP/1.1 keep-alive; одна GPU → запросы рендерятся по очереди (lock) |
+| Request | `GET /render?token&x&y&z&yaw&pitch&w&h&fov&q`, the pose in the same coordinates as in the viewer |
+| Response | JPEG + `X-Render-Ms` (rasterization, with `cuda.synchronize`), `X-Readback-Ms` (GPU → CPU), `X-Encode-Ms` (JPEG through Pillow), `X-Server-Ms` (the whole request on the server) |
+| Network | computed by the client: total request time − `X-Server-Ms` = network + tunnel + TLS |
+| Security | the tunnel address is public → random token for each start, parameter checks (finite numbers, w ≤ 1920, h ≤ 1080, pitch ±90) |
+| Connection | HTTP/1.1 keep-alive; one GPU → requests are rendered one at a time (lock) |
 
-Преобразование позы: точка файла → мир вьюера `F = diag(1, −1, −1)` → камера three.js `Rᵀ(x − p)`, `R = Ry(yaw)·Rx(pitch)` → OpenCV для gsplat `D = diag(1, −1, −1)`. Проверено тестом против three.js.
+Pose conversion: file point → viewer world `F = diag(1, −1, −1)` → three.js camera `Rᵀ(x − p)`, `R = Ry(yaw)·Rx(pitch)` → OpenCV for gsplat `D = diag(1, −1, −1)`. Checked by a test against three.js.
 
-SH-коэффициенты: `f_dc` + `f_rest` (в INRIA лежат по каналам `[N, 3, K−1]`) → `[N, K, 3]`, степень SH из числа `f_rest`.
+SH coefficients: `f_dc` + `f_rest` (stored by channel in INRIA files, `[N, 3, K−1]`) → `[N, K, 3]`, the SH degree follows from the number of `f_rest`.
 
-**Проверено на GPU** 23.12.2026 (Kaggle, T4, пять моделей): без ошибок, кадр просмотрен. Скорость без интернета: `docs/expL.md`.
+**Verified on a GPU** 23.12.2026 (Kaggle, T4, five models): no errors, the frame was inspected. Speed without the internet: `docs/expL.md`.
 
-### Серверный режим во вьюере (16.12.2026)
+### Server mode in the viewer (16.12.2026)
 
-Панель «Рендер» → режим «сервер (gsplat)», URL и токен, которые печатает `render_server.py`; либо сразу ссылкой, которую печатает сервер: `#render=<url>&token=<токен>` (часть после `#` браузер не отправляет хостингу страницы; `?render=…&token=…` тоже работает) (+ необязательно `&pose=x,y,z,yaw,pitch`). Вьюер шлёт текущую позу, держит несколько запросов сразу и всегда запрашивает самую свежую позу (промежуточные пропускает). Кадр, который пришёл позже более нового, не рисуется. Размер кадра — доля окна (100/75/50/25 %, по умолчанию 50 %) в пределах 1920×1080 с сохранением пропорций, качество JPEG — ползунок. После ошибки следующая попытка не раньше чем через 1 с. В HUD: кадров/с, RTT, сеть, время GPU и ввод→кадр. Код: `src/remote.ts` (тест `src/remote.test.ts`).
+In the rendering panel choose the server mode (gsplat) and enter the URL and token printed by `render_server.py`, or open the link printed by the server: `#render=<url>&token=<token>` (the browser does not send the part after `#` to the host of the page; `?render=…&token=…` works too), optionally with `&pose=x,y,z,yaw,pitch`. The viewer sends the current pose, keeps several requests in flight and always asks for the newest pose (those in between are skipped). A frame that arrives after a newer one is not drawn. The frame size is a share of the window (100/75/50/25 %, 50 % by default) within 1920×1080 with the aspect ratio kept; the JPEG quality is set by a slider. After an error the next attempt comes no sooner than after 1 s. The HUD shows frames/s, RTT, network, GPU time and input → frame. Code: `src/remote.ts` (test `src/remote.test.ts`).
 
-**Сколько запросов сразу (24.12.2026).** С одним запросом частота кадров не может быть выше 1 / RTT. Список «запросов сразу» (или `?inflight=1…10|auto`): по умолчанию «авто». Вьюер начинает с одного запроса и добавляет по одному, пока RTT держится около наименьшего. Когда RTT растёт, узкое место уже канал или GPU, лишние запросы только стоят в очереди, и их число уменьшается. Для сравнений в работе число можно зафиксировать, оно пишется в CSV (`in_flight`).
+**How many requests at once (24.12.2026).** With one request the frame rate cannot exceed 1 / RTT. The list of requests in flight (or `?inflight=1…10|auto`) is on automatic by default. The viewer starts with one request and adds one at a time while the RTT stays near its minimum. When the RTT grows, the bottleneck is already the link or the GPU and extra requests only wait in a queue, so their number is reduced. For comparisons in the thesis the number can be fixed; it is written to the CSV (`in_flight`).
 
-**Туннель: HTTP/2 вместо QUIC (24.12.2026).** cloudflared по умолчанию соединяется с Cloudflare по QUIC. Из Colab кадры так шли со скоростью около 115 кБ/с, хотя канал домашнего компьютера в сотню раз быстрее. С `--protocol http2` на той же машине в то же время кадр 1280×720 (135 кБ) пришёл за 0,26–0,46 с вместо 1,36–1,58 с (по 5 запросов вперемешку). `gpu/tunnel.py` теперь сначала пробует HTTP/2, при неудаче QUIC. Причина медленного QUIC не установлена.
+**Tunnel: HTTP/2 instead of QUIC (24.12.2026).** By default cloudflared connects to Cloudflare over QUIC. Frames from Colab then arrived at about 115 kB/s, although the link of the home computer is a hundred times faster. With `--protocol http2`, on the same machine and at the same time, a 1280×720 frame (135 kB) arrived in 0.26–0.46 s instead of 1.36–1.58 s (5 requests each, interleaved). `gpu/tunnel.py` now tries HTTP/2 first and QUIC if that fails. The reason for the slow QUIC is not known.
 
-Замер через настоящий туннель: Colab (CPU, Южная Каролина, США) → Chrome на домашнем компьютере, облёт 10 с, кадр 1135×627, JPEG ≈ 106 кБ, **поддельный рендер** 13,5 мс вместо gsplat:
+Measurement through a real tunnel: Colab (CPU, South Carolina, USA) → Chrome on the home computer, orbit 10 s, frame 1135×627, JPEG ≈ 106 kB, **fake rendering** of 13.5 ms instead of gsplat:
 
-| Туннель | Запросов сразу | Кадров/с | Поза→кадр p50, мс | RTT p50, мс |
+| Tunnel | Requests at once | Frames/s | Pose → frame p50, ms | RTT p50, ms |
 |---|---|---|---|---|
-| QUIC (как было) | 1 | 0,9 · 0,9 | 2140 · 2135 | 1069 · 1067 |
-| QUIC | авто | 1,0 | 2119 | 1064 |
-| HTTP/2 | 1 | 4,0 | 467 | 235 |
-| HTTP/2 | 4 | 14,8 | 254 | 229 |
-| HTTP/2 | 8 | 30,5 | 246 | 232 |
-| HTTP/2 (как стало) | авто (до 10) | 28,5 · 27,8 | 242 · 244 | 231 · 231 |
+| QUIC (before) | 1 | 0.9 · 0.9 | 2140 · 2135 | 1069 · 1067 |
+| QUIC | auto | 1.0 | 2119 | 1064 |
+| HTTP/2 | 1 | 4.0 | 467 | 235 |
+| HTTP/2 | 4 | 14.8 | 254 | 229 |
+| HTTP/2 | 8 | 30.5 | 246 | 232 |
+| HTTP/2 (now) | auto (up to 10) | 28.5 · 27.8 | 242 · 244 | 231 · 231 |
 
-Задержка ниже RTT не опустится: до США это около 230 мс, цель 100 мс на таком расстоянии недостижима. Регион Colab выбирает сам (в этот же день попался и Сингапур). Локально с добавленной задержкой 65 мс (640×360): 9,2 → 52,7 кадра/с, поза→кадр p50 195 → 100 мс.
+The delay cannot fall below the RTT: to the USA it is about 230 ms, so the target of 100 ms cannot be reached at this distance. Colab chooses the region itself (Singapore also came up on the same day). Locally with an added delay of 65 ms (640×360): 9.2 → 52.7 frames/s, pose → frame p50 195 → 100 ms.
 
-**Как мерить:** окно вьюера должно быть на виду. Chrome замедляет перекрытое окно до одного кадра в секунду, и в CSV появляются паузы по 1–2 с при обычном RTT.
+**How to measure:** the viewer window must be visible. Chrome slows a covered window down to one frame per second, and the CSV then contains pauses of 1–2 s with a normal RTT.
 
-**Найдено при проверке: задержка Nagle.** Проверка шла с тем же HTTP-обработчиком, что у сервера (`make_handler`), но с поддельным рендером (картинка Pillow, 16 мс) на localhost, вьюер — в headless Chromium. Сеть (`rtt − server`) была ≈ 47 мс на каждый кадр даже на localhost: при keep-alive заголовки и тело уходят двумя записями, и алгоритм Нагла ждёт отложенного ACK клиента (~40 мс). В обработчик добавлено `disable_nagle_algorithm = True` (TCP_NODELAY), после этого сеть ≈ 5–6 мс, частота кадров выросла с ≈ 12 до ≈ 25 кадров/с (предел — поддельные 16 мс рендера). Для работы это важно: без исправления серверный вариант проигрывал бы клиентскому из-за настройки сокета, а не из-за архитектуры.
+**Found during the check: Nagle delay.** The check used the same HTTP handler as the server (`make_handler`), but with fake rendering (a Pillow image, 16 ms) on localhost and the viewer in headless Chromium. The network part (`rtt − server`) was ≈ 47 ms per frame even on localhost: with keep-alive the headers and the body leave in two writes, and Nagle's algorithm waits for the client's delayed ACK (~40 ms). `disable_nagle_algorithm = True` (TCP_NODELAY) was added to the handler; after that the network part was ≈ 5–6 ms and the frame rate rose from ≈ 12 to ≈ 25 frames/s (the limit is the fake 16 ms of rendering). This matters for the thesis: without the fix the server variant would lose to the client one because of a socket setting, not because of the architecture.
 
-**Не проверено:** реальный gsplat на GPU через туннель и вместе с вьюером; все цифры в этом разделе получены с поддельным рендером. HTTP/2 против QUIC не сравнивались на Kaggle.
+**Not verified:** real gsplat on a GPU through the tunnel together with the viewer; all numbers in this section were obtained with fake rendering. HTTP/2 and QUIC were not compared on Kaggle.
 
-### Совместный просмотр (24.12.2026, прототип)
+### Shared viewing (24.12.2026, prototype)
 
-Несколько человек открывают одну ссылку, видят в сцене камеры друг друга и показывают на место в ней. Ссылку «SPOLOČNÁ PREHLIADKA» печатает `render_server.py`.
+Several people open one link, see each other's cameras in the scene and point at places in it. `render_server.py` prints the link under the heading "SPOLOČNÁ PREHLIADKA".
 
-| Запуск | Кому подходит |
+| Start | Suitable for |
 |---|---|
-| `python gpu/render_server.py <сцена.ply> --tunnel` | участникам ничего не нужно, кадры идут с сервера; сцену видит каждый, кто знает ссылку |
-| `python gpu/render_server.py --session-only --tunnel` | без GPU и без модели: каждый сам открывает **один и тот же** файл в режиме «клиент», через сервер идут только позы, имена и метки |
+| `python gpu/render_server.py <scene.ply> --tunnel` | participants need nothing, the frames come from the server; everyone who knows the link sees the scene |
+| `python gpu/render_server.py --session-only --tunnel` | no GPU and no model: everyone opens **the same** file in client mode, only poses, names and markers go through the server |
 
-- Участники обоих режимов могут быть в одной сессии: координаты общие (координаты файла после поворота на 180° вокруг X, без ручного выравнивания горизонта).
-- Двойной клик или двойное касание ставит метку на поверхность, у каждого одна. Если метка вне кадра, стрелка у края показывает, куда повернуться.
-- Обмен: `POST /session` примерно 10 раз в секунду, до 3 запросов сразу, в ответе состояние остальных (`gpu/session.py`). До 8 человек. Кто не отвечает 10 с, исчезает вместе с меткой. Всё только в памяти.
-- Место под курсором: в режиме «клиент» луч по гауссианам (непрозрачность от 0,5), в режиме «сервер» `GET /pick`: ожидаемая глубина gsplat в вырезе 16×16.
-- В серверном режиме камеры и метки рисуются для позы показанного кадра, а не для текущей, поэтому не отрываются от картинки при движении.
+- Participants in both modes can be in one session: the coordinates are shared (file coordinates after the 180° rotation around X, without manual horizon levelling).
+- A double click or double tap places a marker on the surface, one per person. If the marker is outside the frame, an arrow at the edge shows where to turn.
+- Exchange: `POST /session` about 10 times per second, up to 3 requests at once, the response contains the state of the others (`gpu/session.py`). Up to 8 people. Whoever does not respond for 10 s disappears together with the marker. Everything is only in memory.
+- Point under the cursor: in client mode a ray against the Gaussians (opacity from 0.5), in server mode `GET /pick`: the expected gsplat depth in a 16×16 crop.
+- In server mode the cameras and markers are drawn for the pose of the displayed frame, not for the current one, so they do not drift from the image during movement.
 
-Ограничения: у браузера в серверном режиме нет глубины, поэтому камеры и метки видны сквозь предметы; значок камеры имеет постоянный размер на экране. Программа не проверяет, что у всех в режиме «клиент» открыт один файл. Для замеров скорости совместный просмотр выключать.
+Limits: in server mode the browser has no depth, so cameras and markers are visible through objects; the camera icon has a constant size on the screen. The program does not check that everyone in client mode has opened the same file. Turn shared viewing off for speed measurements.
 
-Проверено в headless Chromium на синтетической комнате с поддельным рендером: три участника (клиентский режим, серверный и эмуляция Pixel 7), метки попали на указанные предметы у всех, в том числе после выравнивания горизонта; выход и закрытие страницы убирают участника. На одном компьютере с добавленной задержкой 100 мс на каждый запрос смена камеры доходила до второго участника за 112–207 мс, медиана 151 мс (30 замеров, до получения ответа, без сглаживания на экране).
+Checked in headless Chromium on a synthetic room with fake rendering: three participants (client mode, server mode and a Pixel 7 emulation), the markers were on the chosen objects for everyone, also after horizon levelling; leaving and closing the page remove the participant. On one computer with an added delay of 100 ms per request, a camera change reached the second participant in 112–207 ms, median 151 ms (30 measurements, until the response was received, without the smoothing on the screen).
 
-**Не проверено:** `/pick` с настоящим gsplat на GPU, настоящий туннель, настоящая модель комнаты, Firefox и Safari, настоящий телефон, влияние на частоту кадров на обычном компьютере.
+**Not verified:** `/pick` with real gsplat on a GPU, a real tunnel, the real model of the room, Firefox and Safari, a real phone, the effect on the frame rate on an ordinary computer.
 
-### Вьюер с других устройств
+### Viewer on other devices
 
-`.github/workflows/viewer-pages.yml` публикует вьюер на GitHub Pages: https://uladzislauhrynevich.github.io/bachelor-3d/ (один раз включить: Settings → Pages → Source: GitHub Actions). На странице только программа, сцен там нет. Сцену можно открыть двумя способами: ссылкой сервера рендера (модель остаётся в GPU-сессии, наружу идут кадры; кто знает ссылку, видит сцену, пока сервер работает) или выбрать файл на самом устройстве (файл никуда не отправляется).
+`.github/workflows/viewer-pages.yml` publishes the viewer on GitHub Pages: https://uladzislauhrynevich.github.io/bachelor-3d/ (to be enabled once: Settings → Pages → Source: GitHub Actions). The page contains only the program, no scenes. A scene can be opened in two ways: with the link of the rendering server (the model stays in the GPU session, only frames leave it; whoever knows the link sees the scene while the server runs) or by choosing a file on the device itself (the file is not sent anywhere).
 
-На узком экране панель открывается кнопкой «Меню». Один палец — поворот, два — движение: развести — вперёд, вести вместе — вбок и вверх/вниз.
+On a narrow screen a menu button opens the panel. One finger rotates, two fingers move: spread them to go forward, drag them together to go sideways and up/down.
 
-**Не проверено:** настоящий телефон; проверена эмуляция Pixel 7 в headless Chromium с поддельным рендером.
+**Not verified:** a real phone; a Pixel 7 emulation in headless Chromium with fake rendering was checked.
 
-Связка с бэкендом (`?scene=`, `--job`): [integration.md](integration.md).
+Connection with the backend (`?scene=`, `--job`): [integration.md](integration.md).

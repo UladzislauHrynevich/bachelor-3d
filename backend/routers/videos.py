@@ -52,7 +52,7 @@ def upload_video(
     except InvalidVideoError as error:
         raise HTTPException(status_code=400, detail=str(error))
 
-    # resolved at call time so tests can monkeypatch it
+    # vyhodnotí sa až pri volaní, aby ho testy mohli nahradiť / resolved at call time so tests can monkeypatch it
     background_tasks.add_task(video_service.extract_frames, project_id, video_id)
 
     return {
@@ -100,7 +100,10 @@ def list_video_frames(
     video_id: UUID,
     db: Session = Depends(get_db),
 ):
-    """Contents of frames.json; empty list while extraction is not done."""
+    """SK: Obsah frames.json; prázdny zoznam, kým sa extrakcia neskončí.
+
+    EN: Contents of frames.json; empty list while extraction is not done.
+    """
     _require_project(db, project_id)
     _require_video(project_id, video_id)
     return video_service.read_frames(project_id, video_id)
@@ -116,7 +119,8 @@ def get_video_frame(
     _require_project(db, project_id)
     _require_video(project_id, video_id)
 
-    # Only names listed in frames.json are served, which rules out
+    # SK: Posielajú sa iba názvy uvedené vo frames.json, takže "../", absolútne cesty a súbory iných videí neprejdú.
+    # EN: Only names listed in frames.json are served, which rules out
     # "../", absolute paths and files of other videos.
     allowed = {f["filename"] for f in video_service.read_frames(project_id, video_id)}
     if filename not in allowed:

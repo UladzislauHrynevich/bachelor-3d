@@ -63,7 +63,10 @@ LONG_SIDE = 1000
 
 
 def run_command(command: list[str], log_path: Path, env: dict | None = None) -> None:
-    """Spustí príkaz, výstup zapisuje do logu aj na konzolu; pri chybe vyhodí CalledProcessError."""
+    """SK: Spustí príkaz, výstup zapisuje do logu aj na konzolu; pri chybe vyhodí CalledProcessError.
+
+    EN: Runs a command, writes the output to a log and the console; raises CalledProcessError on failure.
+    """
     log_path.parent.mkdir(parents=True, exist_ok=True)
     print("Running:", " ".join(map(str, command)), flush=True)
     with log_path.open("w", encoding="utf-8") as log:
@@ -78,7 +81,10 @@ def run_command(command: list[str], log_path: Path, env: dict | None = None) -> 
 
 
 def best_model(colmap_directory: Path) -> Path:
-    """Model COLMAP s najviac registrovanými snímkami (pri rozpade scény ich môže byť viac)."""
+    """SK: Model COLMAP s najviac registrovanými snímkami (pri rozpade scény ich môže byť viac).
+
+    EN: The COLMAP model with the most registered images (there can be several if the scene falls apart).
+    """
     run = json.loads((colmap_directory / "colmap_run.json").read_text())
     if not run.get("models"):
         raise RuntimeError("COLMAP nevytvoril žiadny model")
@@ -105,8 +111,10 @@ def downscale_for(input_directory: Path) -> int:
 def run_training(sparse: Path, input_directory: Path, job_directory: Path) -> Path:
     output = job_directory / "gaussian"
     env = dict(os.environ)
-    # vlastný priečinok pre narovnané snímky: train_3dgs.py ich cachuje podľa súboru DONE,
+    # SK: vlastný priečinok pre narovnané snímky: train_3dgs.py ich cachuje podľa súboru DONE,
     # spoločný priečinok by pri ďalšej úlohe na tom istom stroji použil snímky z predošlej
+    # EN: own folder for the undistorted images: train_3dgs.py caches them by the file DONE; with a shared folder the
+    # next job on the same machine would use the images of the previous one
     env["UNDISTORT_DIR"] = str(job_directory / "undistorted")
     steps = os.getenv("TRAIN_STEPS", "30000")
     downscale = os.getenv("TRAIN_DOWNSCALE", "auto")
@@ -155,7 +163,10 @@ def package_result(job_directory: Path, colmap_directory: Path, output: Path) ->
 
 
 def run_pipeline(input_directory: Path, job_directory: Path) -> Path:
-    """Celý reťazec pre jednu úlohu; vráti cestu k result.zip."""
+    """SK: Celý reťazec pre jednu úlohu; vráti cestu k result.zip.
+
+    EN: The whole pipeline for one job; returns the path to result.zip.
+    """
     colmap_directory = run_colmap(input_directory, job_directory)
     sparse = best_model(colmap_directory)
     output = run_training(sparse, input_directory, job_directory)

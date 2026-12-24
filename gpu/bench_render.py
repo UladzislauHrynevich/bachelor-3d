@@ -1,4 +1,4 @@
-"""Séria L: rýchlosť serverového renderu 3DGS na GPU podľa veľkosti modelu a rozlíšenia.
+"""SK: Séria L: rýchlosť serverového renderu 3DGS na GPU podľa veľkosti modelu a rozlíšenia.
 
     python bench_render.py modely.json vystup.csv [opakovania]
 
@@ -6,6 +6,13 @@ modely.json: [{"name": ..., "ply": ..., "sparse": priečinok COLMAP}]. Pre každ
 render_server.py, prejde kamery natáčania v poradí snímok (po jednej požiadavke naraz, ako viewer)
 a zapíše rozpad času. Klient beží na tom istom počítači: internet v meraní NIE JE.
 Náklon kamery (roll) server nepodporuje, preto sa vynechá; poloha, yaw a pitch zostávajú.
+
+EN: Series L: speed of server-side 3DGS rendering on a GPU by model size and resolution.
+
+modely.json: [{"name": ..., "ply": ..., "sparse": COLMAP folder}]. For each model it starts the real
+render_server.py, goes through the filming cameras in image order (one request at a time, like the viewer)
+and writes the breakdown of the time. The client runs on the same computer: the internet is NOT in the measurement.
+The server does not support camera roll, so it is left out; position, yaw and pitch stay.
 """
 import csv
 import http.client
@@ -26,8 +33,11 @@ FLIP = (1, -1, -1)
 
 
 def viewmat_to_pose(m):
-    """Opak render_server.pose_to_viewmat: svet→kamera (OpenCV) → x, y, z, yaw, pitch viewera (bez rollu)."""
-    r = [[FLIP[i] * m[k][i] * FLIP[k] for k in range(3)] for i in range(3)]  # kamera→svet
+    """SK: Opak render_server.pose_to_viewmat: svet→kamera (OpenCV) → x, y, z, yaw, pitch viewera (bez rollu).
+
+    EN: Inverse of render_server.pose_to_viewmat: world→camera (OpenCV) → x, y, z, yaw, pitch of the viewer (no roll).
+    """
+    r = [[FLIP[i] * m[k][i] * FLIP[k] for k in range(3)] for i in range(3)]  # kamera→svet / camera→world
     ft = [FLIP[i] * m[i][3] for i in range(3)]
     x, y, z = (-sum(r[i][k] * ft[k] for k in range(3)) for i in range(3))
     pitch = math.degrees(math.asin(max(-1.0, min(1.0, -r[1][2]))))
@@ -88,14 +98,16 @@ def main(models, out, reps=3):
         for i, m in enumerate(models):
             print("===", m["name"], m["ply"], flush=True)
             poses = load_poses(m["sparse"])
-            # tá istá trasa sa potom prejde v klientskom vieweri: každá k-ta kamera, najviac 64
+            # SK: tá istá trasa sa potom prejde v klientskom vieweri: každá k-ta kamera, najviac 64
+            # EN: the same path is then flown in the client viewer: every k-th camera, at most 64
             path = [[round(c, 3) for c in p] for p in poses[::math.ceil(len(poses) / 64)]]
             for j in range(0, len(path), 8):
                 print(f"TRASA {m['name']} {json.dumps(path[j:j + 8], separators=(',', ':'))}", flush=True)
             proc, n, token = start_server(m["ply"], 8765 + i)
             try:
                 conn = http.client.HTTPConnection("127.0.0.1", 8765 + i, timeout=120)
-                for w, h in RES:  # zahriatie každého rozlíšenia, nezapisuje sa
+                # zahriatie každého rozlíšenia, nezapisuje sa / warm-up of each resolution, not recorded
+                for w, h in RES:
                     for p in poses[:10]:
                         ask(conn, token, p, w, h)
                 for k in (0, len(poses) // 2):
@@ -103,7 +115,9 @@ def main(models, out, reps=3):
                         g.write(ask(conn, token, poses[k], 1280, 720)[1])
                 rows = []
                 for rep in range(reps):
-                    for w, h in rng.sample(RES, len(RES)):  # poradie rozlíšení náhodné, aby drift GPU neskreslil jedno
+                    # SK: poradie rozlíšení náhodné, aby drift GPU neskreslil jedno
+                    # EN: random order of resolutions, so that GPU drift does not distort one of them
+                    for w, h in rng.sample(RES, len(RES)):
                         for v, p in enumerate(poses):
                             rows.append([m["name"], n, rep, w, h, v, *(round(x, 3) for x in ask(conn, token, p, w, h)[0])])
                 wr.writerows(rows)

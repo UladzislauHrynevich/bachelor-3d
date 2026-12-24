@@ -45,9 +45,9 @@ from pathlib import Path
 
 GROW = '{"grow_grad2d": 0.0004}'
 TRAIN = Path(__file__).with_name("train_3dgs.py")
-RUN_H = 1.4  # najdlhší beh trval 77 min
+RUN_H = 1.4  # najdlhší beh trval 77 min / the longest run took 77 min
 
-# názov, seed, N, STRATEGY
+# názov, seed, N, STRATEGY / name, seed, N, STRATEGY
 SERIES = {
     "V": [("expV_n150_s0", 0, 150, ""), ("expV_n50_s0", 0, 50, ""), ("expV_n100_s0", 0, 100, ""),
           ("expV_grow4_all_s0", 0, 0, GROW), ("expV_n150_s1", 1, 150, ""), ("expV_all_s1", 1, 0, ""),
@@ -84,7 +84,10 @@ def jobs_of(series):
 
 
 def row(name, seed, strategy, m):
-    """Riadok ROW| v logu, z ktorého sa robí vyhodnotenie."""
+    """SK: Riadok ROW| v logu, z ktorého sa robí vyhodnotenie.
+
+    EN: The ROW| line of the log that the evaluation is made from.
+    """
     measured = m.get("eval_set", "test")
     extra = [m["fog_share"], m["hole_share"], m["depth_error"], measured] if "fog_share" in m else []
     return "ROW|" + "|".join(map(str, [
@@ -115,7 +118,8 @@ def main(series, sparse, images, out):
     start, out = time.time(), Path(out)
     (out / "logs").mkdir(parents=True, exist_ok=True)
     limit = float(os.environ.get("LIMIT_H") or "inf")
-    # krátky beh skompiluje CUDA jadrá a narovná snímky raz pre obe karty
+    # SK: krátky beh skompiluje CUDA jadrá a narovná snímky raz pre obe karty
+    # EN: a short run compiles the CUDA kernels and undistorts the images once for both cards
     if train(sparse, images, out, 0, "warmup", 0, 50, steps=100):
         sys.exit((out / "logs" / "warmup.log").read_text()[-3000:])
     jobs, lock, failed = jobs_of(series), threading.Lock(), []

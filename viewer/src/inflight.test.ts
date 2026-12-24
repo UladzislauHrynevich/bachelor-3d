@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { InFlightControl } from "./inflight";
 
-/** Link with a fixed distance and one bottleneck that handles one frame per `service` ms; returns the state after `sec`. */
+/** SK: Linka s pevnou vzdialenosťou a jedným úzkym miestom, ktoré spracuje snímku za `service` ms; vráti stav po `sec`
+ *  sekundách.
+ *  EN: Link with a fixed distance and one bottleneck that handles one frame per `service` ms; returns the state after `sec`. */
 function simulate(distance: number, service: number, sec: number, c = new InFlightControl(6)) {
   let free = 0;
   const flying: { done: number; rtt: number }[] = [], late: { rtt: number; limit: number }[] = [];
@@ -19,11 +21,16 @@ function simulate(distance: number, service: number, sec: number, c = new InFlig
   return { fps: late.length / (sec / 2), rtt: late.reduce((a, x) => a + x.rtt, 0) / late.length };
 }
 
-const near = simulate(80, 14, 20); // fast link, GPU 14 ms: one request would give at most 11 FPS
+// SK: rýchla linka, GPU 14 ms: jedna požiadavka by dala najviac 11 FPS
+// EN: fast link, GPU 14 ms: one request would give at most 11 FPS
+const near = simulate(80, 14, 20);
 assert.ok(near.fps > 30 && near.rtt < 130, JSON.stringify(near));
-const slow = simulate(200, 900, 120); // the link needs 0.9 s per frame: more requests must not pile up
+// SK: linka potrebuje 0,9 s na snímku: ďalšie požiadavky sa nesmú hromadiť
+// EN: the link needs 0.9 s per frame: more requests must not pile up
+const slow = simulate(200, 900, 120);
 assert.ok(slow.rtt < 1.3 * 1100, JSON.stringify(slow));
-// the link gets worse during the session, then the queue must drain
+// SK: linka sa počas relácie zhorší, rad sa potom musí vyprázdniť
+// EN: the link gets worse during the session, then the queue must drain
 const c = new InFlightControl(6);
 simulate(80, 14, 20, c);
 assert.ok(c.limit >= 4);
