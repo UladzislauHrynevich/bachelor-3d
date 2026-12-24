@@ -506,7 +506,7 @@ async function load(file: File) {
   await loadBuffer(await file.arrayBuffer(), file.name);
 }
 
-// ?scene=<url> — сцена с бэкенда, напр. http://127.0.0.1:8000/processing-jobs/<job_id>/scene.ply
+// ?scene=<url>: a scene from the backend, e.g. http://127.0.0.1:8000/processing-jobs/<job_id>/scene.ply
 async function loadUrl(url: string) {
   status.textContent = `Скачиваю ${url}…`;
   const res = await fetch(url);

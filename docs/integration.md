@@ -1,91 +1,91 @@
-# Связка: бэкенд → сцена → вьюер / сервер рендера
+# Integration: backend → scene → viewer / rendering server
 
 ```
-POST /projects/{id}/process        создать задачу
-worker / Kaggle → POST /processing-jobs/{job_id}/result   result.zip (внутри …/point_cloud.ply)
+POST /projects/{id}/process        create a job
+worker / Kaggle → POST /processing-jobs/{job_id}/result   result.zip (with …/point_cloud.ply inside)
 POST /processing-jobs/{job_id}/complete
-GET  /processing-jobs/{job_id}/scene.ply                  сцена 3DGS из result.zip
-        ├─► viewer (клиентский рендер):  http://localhost:5173/?scene=<url scene.ply>
-        └─► gpu/render_server.py (серверный рендер):  --job <job_id> --backend <url>
+GET  /processing-jobs/{job_id}/scene.ply                  3DGS scene from result.zip
+        ├─► viewer (client-side rendering):  http://localhost:5173/?scene=<url scene.ply>
+        └─► gpu/render_server.py (server-side rendering):  --job <job_id> --backend <url>
 ```
 
-## Бэкенд
+## Backend
 
-`GET /processing-jobs/{job_id}/scene.ply` — отдаёт `point_cloud.ply` из `result.zip` завершённой задачи.
-При первом запросе файл распаковывается рядом с архивом (`storage/<project>/result/<job>/scene.ply`),
-дальше отдаётся с диска. Если в архиве несколько `point_cloud.ply`, берётся самый неглубокий.
+`GET /processing-jobs/{job_id}/scene.ply` returns `point_cloud.ply` from the `result.zip` of a completed job.
+On the first request the file is unpacked next to the archive (`storage/<project>/result/<job>/scene.ply`),
+after that it is served from the disk. If the archive has several `point_cloud.ply` files, the least nested one is used.
 
-| Код | Когда |
+| Code | When |
 | --- | --- |
-| 200 | сцена отдана |
-| 404 | задачи нет / нет `result.zip` / в архиве нет `point_cloud.ply` |
-| 409 | задача ещё не `completed` |
-| 422 | `result.zip` повреждён |
+| 200 | the scene is returned |
+| 404 | no such job / no `result.zip` / no `point_cloud.ply` in the archive |
+| 409 | the job is not `completed` yet |
+| 422 | `result.zip` is damaged |
 
-CORS: разрешены источники из переменной `VIEWER_ORIGINS` (через запятую, по умолчанию
-`http://localhost:5173` — Vite dev server), только GET.
+CORS: the origins from the variable `VIEWER_ORIGINS` are allowed (comma separated, by default
+`http://localhost:5173`, the Vite dev server), GET only.
 
-## Вьюер
+## Viewer
 
 ```bash
-uvicorn backend.main:app --reload            # бэкенд на :8000
-cd viewer && npm run dev                     # вьюер на :5173
-# в браузере:
+uvicorn backend.main:app --reload            # backend on :8000
+cd viewer && npm run dev                     # viewer on :5173
+# in the browser:
 http://localhost:5173/?scene=http://127.0.0.1:8000/processing-jobs/<job_id>/scene.ply
 ```
 
-Сцена скачивается `fetch`-ем и дальше идёт тем же путём, что и файл с диска (парсинг PLY, обрезка, замеры).
+The scene is downloaded with `fetch` and then takes the same path as a file from the disk (PLY parsing, cropping, measurements).
 
-## Сервер рендера
+## Rendering server
 
 ```bash
-python gpu/render_server.py point_cloud.ply                                   # как раньше, локальный файл
-python gpu/render_server.py --job <job_id> --backend http://<бэкенд>:8000      # скачать сцену с бэкенда
+python gpu/render_server.py point_cloud.ply                                   # as before, a local file
+python gpu/render_server.py --job <job_id> --backend http://<backend>:8000     # download the scene from the backend
 ```
 
-На Kaggle бэкенд на `localhost` недоступен — нужен публичный адрес бэкенда (туннель) или
-по-старому загрузить `.ply` как датасет.
+A backend on `localhost` cannot be reached from Kaggle: it needs a public backend address (tunnel), or
+the `.ply` has to be uploaded as a dataset as before.
 
-## Что проверено, а что нет
+## What is verified and what is not
 
-- pytest: эндпоинт `scene.ply` (распаковка, кэш, 404/409), CORS, скачивание сцены сервером
-  рендера с локального HTTP-сервера.
+- pytest: the `scene.ply` endpoint (unpacking, cache, 404/409), CORS, download of the scene by the
+  rendering server from a local HTTP server.
 - viewer: `tsc --noEmit`, `npm test`.
-- **Не проверено:** рендер на GPU после `--job`.
-- Серверный режим во вьюере (`?render=`) есть с 16.12 — см. [viewer.md](viewer.md).
+- **Not verified:** rendering on a GPU after `--job`.
+- Server mode in the viewer (`?render=`) exists since 16.12, see [viewer.md](viewer.md).
 
-## Воркер на Kaggle/Colab (16.12.2026)
+## Worker on Kaggle/Colab (16.12.2026)
 
 ```bash
-# 1. на машине с бэкендом
+# 1. on the machine with the backend
 uvicorn backend.main:app
 
-# 2. в Colab: gpu/colab_worker.ipynb, ячейка 3 печатает готовую команду
-# 3. на машине с бэкендом, из корня репозитория, во втором терминале
+# 2. in Colab: gpu/colab_worker.ipynb, cell 3 prints a ready command
+# 3. on the machine with the backend, from the repository root, in a second terminal
 python scripts/connect_gpu.py 'https://….trycloudflare.com#worker:…'
 ```
 
-Соединение открывает домашний компьютер: HTTPS на порт 443 (WebSocket, программа chisel, скачивается сама в `~/.cache/bachelor3d`). Cloudflare quick tunnel работает на стороне ноутбука. Раньше cloudflared запускался дома, а ему нужен исходящий порт 7844: 22.12 сеть его блокировала, после повторов Cloudflare отвечал 429. Бэкенд больше не виден из интернета: доступ к нему есть только у процессов внутри ноутбука. После обрыва связь восстанавливается сама, воркер повторяет запросы около 5 минут. Если ноутбук напечатал новую команду, старую остановить и запустить новую. Код: `gpu/tunnel.py`.
+The home computer opens the connection: HTTPS to port 443 (WebSocket, the program chisel, downloaded automatically to `~/.cache/bachelor3d`). The Cloudflare quick tunnel runs on the notebook side. Before, cloudflared was started at home, and it needs the outgoing port 7844: on 22.12 the network blocked it, and after repeated attempts Cloudflare answered 429. The backend is no longer visible from the internet: only processes inside the notebook can reach it. After an interruption the connection restores itself, and the worker repeats its requests for about 5 minutes. If the notebook printed a new command, stop the old one and start the new one. Code: `gpu/tunnel.py`.
 
-Без ноутбука, если адрес бэкенда доступен напрямую:
+Without a notebook, if the backend address can be reached directly:
 
 ```bash
 pip install gsplat==1.5.3 pycolmap-cuda12==4.2.1 httpx
-BACKEND_URL=<адрес> WORKER_TOKEN=<строка> WORKER_PIPELINE=3dgs python -m backend.worker.worker
+BACKEND_URL=<address> WORKER_TOKEN=<string> WORKER_PIPELINE=3dgs python -m backend.worker.worker
 ```
 
-| Переменная | Где | Смысл |
+| Variable | Where | Meaning |
 | --- | --- | --- |
-| `WORKER_TOKEN` | бэкенд и воркер | если задана, `claim`, `result`, `complete`, `fail` и `GET /projects/{id}/input` требуют `Authorization: Bearer <токен>`; без неё всё открыто (локально, тесты) |
-| `JOB_STALE_HOURS` | бэкенд | задача в `processing` дольше этого (по умолчанию 12 ч — лимит сессии Kaggle) при следующем `claim` возвращается в очередь, старый результат стирается |
-| `BACKEND_URL`, `WORKER_WORKSPACE` | воркер | адрес бэкенда, рабочая папка |
+| `WORKER_TOKEN` | backend and worker | if set, `claim`, `result`, `complete`, `fail` and `GET /projects/{id}/input` require `Authorization: Bearer <token>`; without it everything is open (locally, tests) |
+| `JOB_STALE_HOURS` | backend | a job that is `processing` for longer than this (12 h by default, the limit of a Kaggle session) goes back to the queue at the next `claim`, and the old result is deleted |
+| `BACKEND_URL`, `WORKER_WORKSPACE` | worker | backend address, working folder |
 | `WORKER_PIPELINE` | воркер | `test` (по умолчанию) — только `metadata.json`; `3dgs` — `backend/worker/pipeline.py`: `gpu/colmap_reference.py` → самая большая модель → `gpu/train_3dgs.py` |
 | `TRAIN_STEPS`, `TRAIN_DOWNSCALE` | воркер | 30000 и 4 — как в экспериментах |
 
-Готовый ноутбук для Colab: `gpu/colab_worker.ipynb`. Архив воркер отправляет частями по 50 МБ (`POST /processing-jobs/{id}/result/parts`): после обрыва повторяется только одна часть.
+The ready notebook for Colab is `gpu/colab_worker.ipynb`. The worker sends the archive in parts of 50 MB (`POST /processing-jobs/{id}/result/parts`): after an interruption only one part is repeated.
 
 `result.zip` при `3dgs`: `point_cloud.ply`, `metrics.json`, `renders/*.png`, `colmap_run.json`, `logs/colmap.log`, `logs/train.log`.
 
-Проверено: полный путь с `WORKER_PIPELINE=test` и токеном (бэкенд на SQLite, worker через HTTP: 401 без токена, claim → input.zip → result → completed). Конвейер `3dgs` проверен тестами с подменой обоих GPU-шагов (`tests/test_worker_pipeline.py`); **на настоящем GPU ещё не запускался.**
+Verified: the whole path with `WORKER_PIPELINE=test` and a token (backend on SQLite, worker over HTTP: 401 without a token, claim → input.zip → result → completed). The `3dgs` pipeline is checked by tests with both GPU steps replaced (`tests/test_worker_pipeline.py`); **it has not run on a real GPU yet.**
 
-Соединение проверено 24.12 на одной машине без Cloudflare: настоящие chisel, бэкенд и воркер, архив 120 МБ, связь оборвана перед отправкой и восстановлена через 12 с, файл дошёл без изменений. **Через настоящий quick tunnel из Colab не проверено.**
+The connection was checked on 24.12 on one machine without Cloudflare: real chisel, backend and worker, a 120 MB archive, the connection cut before sending and restored after 12 s, the file arrived unchanged. **Not verified through a real quick tunnel from Colab.**
