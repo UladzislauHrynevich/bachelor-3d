@@ -3,15 +3,19 @@ import { SparkRenderer, SplatMesh } from "@sparkjsdev/spark";
 import { parsePly, filterPly, bounds, type Ply, type Filter } from "./ply";
 import { Recorder, type Pose, type SummaryKey } from "./metrics";
 import { routePose, routeSeconds, shiftLeft, novelty, type Route } from "./route";
-import { RemoteView, orbitPose, type Orbit, type RenderParams } from "./remote";
+import { RemoteView, MAX_IN_FLIGHT, orbitPose, type Orbit, type RenderParams } from "./remote";
 import { rollScene } from "./tilt";
+import { twoFingers, DoubleTap, type Point } from "./touch";
+import { linkParams } from "./link";
+import { SharedSession, colorOf, nameOf, type Vec3, type Quat } from "./session";
+import { drawOverlay, containRect, type Avatar, type Marker } from "./overlay";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const view = $("view"), status = $("status"), edit = $<HTMLFieldSetElement>("edit"), hud = $("hud");
 const opacityInput = $<HTMLInputElement>("opacity"), showBox = $<HTMLInputElement>("showBox");
 const recBtn = $<HTMLButtonElement>("rec"), csvBtn = $<HTMLButtonElement>("csv");
 const modeSel = $<HTMLSelectElement>("mode"), srvUrl = $<HTMLInputElement>("srv-url"), srvToken = $<HTMLInputElement>("srv-token");
-const srvQ = $<HTMLInputElement>("srv-q"), srvScale = $<HTMLSelectElement>("srv-scale"), remoteCanvas = $<HTMLCanvasElement>("remote");
+const srvQ = $<HTMLInputElement>("srv-q"), srvScale = $<HTMLSelectElement>("srv-scale"), srvInFlight = $<HTMLSelectElement>("srv-inflight"), remoteCanvas = $<HTMLCanvasElement>("remote");
 const orbitBtn = $<HTMLButtonElement>("orbit"), orbitSec = $<HTMLInputElement>("orbit-sec");
 
 const renderer = new THREE.WebGLRenderer({ antialias: false });
@@ -78,11 +82,28 @@ function showPose() {
 }
 
 // listeners on #view, not the WebGL canvas: in server mode the canvas is hidden under the JPEG canvas
-view.addEventListener("pointerdown", (e) => view.setPointerCapture(e.pointerId));
+const pointers = new Map<number, Point>();
+const doubleTap = new DoubleTap();
+view.addEventListener("pointerdown", (e) => {
+  view.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size > 1) doubleTap.cancel(); else doubleTap.press({ x: e.clientX, y: e.clientY }, e.timeStamp);
+});
+view.addEventListener("pointerup", (e) => { if (doubleTap.release({ x: e.clientX, y: e.clientY }, e.timeStamp)) void placeMarker(e.clientX, e.clientY); });
+for (const type of ["pointerup", "pointercancel"] as const) view.addEventListener(type, (e) => pointers.delete(e.pointerId));
 view.addEventListener("pointermove", (e) => {
-  if (!view.hasPointerCapture(e.pointerId)) return;
-  pose.yaw -= e.movementX * 0.2;
-  pose.pitch -= e.movementY * 0.2;
+  const last = pointers.get(e.pointerId);
+  if (!last) return;
+  const now = { x: e.clientX, y: e.clientY };
+  const other = [...pointers].find(([id]) => id !== e.pointerId)?.[1];
+  if (other) { // two fingers: apart = forward, sliding together = sideways and up/down
+    const g = twoFingers(last, now, other);
+    step(g.forward * speed / 100, g.right * speed / 100, g.up * speed / 100); // 100 px = one second of WASD
+  } else {
+    pose.yaw -= (now.x - last.x) * 0.2;
+    pose.pitch -= (now.y - last.y) * 0.2;
+  }
+  pointers.set(e.pointerId, now);
   noteInput(e);
 });
 addEventListener("keydown", (e) => {
@@ -137,10 +158,16 @@ function move(dtSec: number) {
   const r = (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0);
   const u = (keys.has("KeyE") ? 1 : 0) - (keys.has("KeyQ") ? 1 : 0);
   if (!f && !r && !u) return;
-  const yaw = THREE.MathUtils.degToRad(pose.yaw), step = speed * dtSec * (keys.has("ShiftLeft") ? 4 : 1);
-  pose.x += (-Math.sin(yaw) * f + Math.cos(yaw) * r) * step;
-  pose.z += (-Math.cos(yaw) * f - Math.sin(yaw) * r) * step;
-  pose.y += u * step;
+  const d = speed * dtSec * (keys.has("ShiftLeft") ? 4 : 1);
+  step(f * d, r * d, u * d);
+}
+
+/** Moves the camera relative to its heading, in world units. */
+function step(forward: number, right: number, up: number) {
+  const yaw = THREE.MathUtils.degToRad(pose.yaw);
+  pose.x += -Math.sin(yaw) * forward + Math.cos(yaw) * right;
+  pose.z += -Math.cos(yaw) * forward - Math.sin(yaw) * right;
+  pose.y += up;
 }
 
 // ---- render loop + measurements ----
@@ -154,6 +181,7 @@ function resize() {
 }
 addEventListener("resize", resize);
 resize();
+$("panel-toggle").onclick = () => { document.body.classList.toggle("panel-open"); resize(); }; // button visible on narrow screens only
 applyPose();
 
 // ---- server rendering (gpu/render_server.py) ----
@@ -177,14 +205,18 @@ function setMode(m: string) {
   renderer.domElement.style.visibility = serverMode ? "hidden" : "visible";
   remote.base = srvUrl.value.trim();
   remote.token = srvToken.value.trim();
+  const n = Math.round(Number(srvInFlight.value)); // "auto" → NaN
+  remote.fixedLimit = n >= 1 ? Math.min(MAX_IN_FLIGHT, n) : null;
   remote.invalidate();
+  shown = null;
   lastDrawn = 0;
   if (serverMode && !remote.base) status.textContent = "Серверный режим: укажи адрес render-сервера и токен.";
 }
 modeSel.onchange = () => setMode(modeSel.value);
-srvUrl.onchange = srvToken.onchange = srvQ.onchange = srvScale.onchange = () => setMode(modeSel.value);
+srvUrl.onchange = srvToken.onchange = srvQ.onchange = srvScale.onchange = srvInFlight.onchange = () => setMode(modeSel.value);
 
 remote.onFrame = (f) => {
+  shown = { pose: f.pose, w: f.width, h: f.height };
   const dt = lastDrawn && !f.afterPause ? f.drawnAt - lastDrawn : null; // standing still is not a slow frame
   lastDrawn = f.drawnAt;
   const rtt = f.receivedAt - f.sentAt;
@@ -193,13 +225,113 @@ remote.onFrame = (f) => {
     pose: f.pose, splats: 0, width: f.width, height: f.height, mode: "server" as const, // the rendered pose, not the current one
     remote: {
       poseLatency: f.drawnAt - f.poseSetAt, rtt, net: f.timings.server === null ? null : rtt - f.timings.server,
-      server: f.timings.server, gpuRender: f.timings.render, readback: f.timings.readback, encode: f.timings.encode, bytes: f.bytes,
+      server: f.timings.server, gpuRender: f.timings.render, readback: f.timings.readback, encode: f.timings.encode, bytes: f.bytes, inFlight: f.inFlight,
     },
   };
   if (recording) recorder.add(sample);
   hudFrames++; hudCpu += sample.cpu; hudRtt = rtt; hudNet = sample.remote.net; hudGpu = f.timings.render;
   if (sample.inputLatency !== null) hudLatency = sample.inputLatency;
 };
+
+// ---- shared viewing: other people's cameras, one marker per person (session.ts, overlay.ts) ----
+const joinBtn = $<HTMLButtonElement>("join"), unmarkBtn = $<HTMLButtonElement>("unmark"), nickname = $<HTMLInputElement>("nickname"), peopleList = $("people");
+const overlay = $<HTMLCanvasElement>("overlay"), overlayCamera = new THREE.PerspectiveCamera();
+let shown: { pose: Pose; w: number; h: number } | null = null; // the server frame on screen: older than the current pose by the latency
+let marker: Vec3 | null = null; // mine, in the shared frame
+let markerNote = "";
+
+const session = new SharedSession(() => {
+  const p = filePose();
+  return { pos: [p.x, p.y, p.z], rot: tilt.clone().invert().multiply(camera.quaternion).toArray() as Quat, marker };
+});
+
+function showSession() {
+  joinBtn.textContent = session.active ? "Выйти" : "Войти";
+  unmarkBtn.disabled = !marker;
+  const rows = session.you === null ? [] : [{ n: session.you, name: session.name }, ...session.people.values()].map((p, i) => {
+    const row = document.createElement("div");
+    const dot = Object.assign(document.createElement("span"), { textContent: "● " });
+    dot.style.color = colorOf(p.n);
+    row.append(dot, nameOf(p) + (i === 0 ? " (вы)" : "")); // text nodes: a name from the network is never HTML
+    return row;
+  });
+  const note = session.error ? `Ошибка: ${session.error}` : session.active && session.you === null ? "Подключаюсь…" : markerNote;
+  peopleList.replaceChildren(...rows, note);
+}
+session.onChange = showSession;
+
+function joinSession() {
+  if (!srvUrl.value.trim()) { markerNote = "Укажи URL и токен в разделе «Рендер» или открой ссылку сервера."; return showSession(); }
+  markerNote = "";
+  try { session.join(srvUrl.value.trim(), srvToken.value.trim()); } catch { markerNote = "Неверный URL сервера."; showSession(); }
+}
+joinBtn.onclick = () => { if (!session.active) return joinSession(); marker = null; markerNote = ""; session.leave(); };
+unmarkBtn.onclick = () => { marker = null; showSession(); };
+nickname.oninput = () => {
+  session.name = nickname.value.trim();
+  try { localStorage.setItem("nickname", session.name); } catch { /* storage blocked: the name lasts until reload */ }
+  showSession();
+};
+try { nickname.value = session.name = localStorage.getItem("nickname") ?? ""; } catch { /* no saved name */ }
+addEventListener("pagehide", () => session.leave());
+addEventListener("pageshow", (e) => { if (e.persisted && params.get("session")) joinSession(); }); // back button
+
+/** Puts my marker on the surface under the given place of the window. */
+async function placeMarker(clientX: number, clientY: number) {
+  if (!session.active) return;
+  const box = view.getBoundingClientRect(), r = pictureRect();
+  const u = (clientX - box.left - r.x) / r.w, v = (clientY - box.top - r.y) / r.h;
+  if (u < 0 || u > 1 || v < 0 || v > 1) return;
+  let point: Vec3 | null = null;
+  markerNote = "Здесь нет поверхности.";
+  if (serverMode) {
+    if (!shown) return;
+    try { point = await remote.pick(shown.pose, { ...remoteParams(), w: shown.w, h: shown.h }, u, v); }
+    catch (e) { markerNote = `Метка не поставлена: ${(e as Error).message}`; }
+  } else if (mesh) {
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(2 * u - 1, 1 - 2 * v), camera);
+    mesh.minRaycastOpacity = 0.5; // skip fog in front of the surface
+    const hit = ray.intersectObject(mesh)[0];
+    if (hit) point = hit.point.applyQuaternion(tilt.clone().invert()).toArray();
+  } else markerNote = "Сначала загрузи сцену.";
+  if (point) { marker = point; markerNote = ""; }
+  showSession();
+}
+
+/** The part of the view covered by the picture: a server frame may have another aspect right after a resize. */
+function pictureRect() {
+  return containRect(view.clientWidth, view.clientHeight, serverMode && shown ? shown.w / shown.h : camera.aspect);
+}
+
+function drawSession(dt: number) {
+  overlay.hidden = !session.active;
+  if (!session.active) return;
+  session.smooth(dt);
+  const dpr = devicePixelRatio, w = Math.round(view.clientWidth * dpr), h = Math.round(view.clientHeight * dpr);
+  if (overlay.width !== w || overlay.height !== h) { overlay.width = w; overlay.height = h; }
+  const g = overlay.getContext("2d")!;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  overlayCamera.copy(camera);
+  if (serverMode) {
+    if (!shown) return;
+    const p = shown.pose; // not the current pose: the marks must move together with the frame under them
+    overlayCamera.position.set(p.x, p.y, p.z);
+    overlayCamera.rotation.set(THREE.MathUtils.degToRad(p.pitch), THREE.MathUtils.degToRad(p.yaw), 0, "YXZ");
+    overlayCamera.aspect = shown.w / shown.h;
+  }
+  overlayCamera.updateMatrixWorld();
+  const world = (p: THREE.Vector3) => p.clone().applyQuaternion(tilt);
+  const avatars: Avatar[] = [], markers: Marker[] = [];
+  for (const p of session.people.values()) {
+    const look = { color: colorOf(p.n), name: nameOf(p) };
+    avatars.push({ ...look, pos: world(p.pos), rot: tilt.clone().multiply(p.rot) });
+    if (p.marker) markers.push({ ...look, pos: world(new THREE.Vector3(...p.marker)) });
+  }
+  if (marker && session.you !== null) markers.push({ color: colorOf(session.you), name: "вы", pos: world(new THREE.Vector3(...marker)) });
+  drawOverlay(g, overlayCamera, pictureRect(), avatars, markers);
+}
 
 // ---- benchmark orbit: the same deterministic path in both modes ----
 let orbit: (Orbit & { start: number }) | null = null;
@@ -313,12 +445,14 @@ renderer.setAnimationLoop((now: number) => {
     if (inputLatency !== null) hudLatency = inputLatency;
   }
 
+  drawSession(dt);
+
   if (now - hudStart >= 500) {
     const fps = (hudFrames * 1000 / (now - hudStart)).toFixed(0);
     const rec = recording ? ` · REC ${recorder.samples.length}` : "";
     const f = (v: number | null) => (v === null ? "—" : v.toFixed(1));
     hud.textContent = serverMode
-      ? `SERVER ${fps} FPS · RTT ${hudRtt.toFixed(0)} ms (сеть ${f(hudNet)}, GPU ${f(hudGpu)}) · input→кадр ${hudLatency.toFixed(0)} ms${remote.lastError ? " · ОШИБКА: " + remote.lastError.slice(0, 60) : ""}${rec}`
+      ? `SERVER ${fps} FPS · RTT ${hudRtt.toFixed(0)} ms (сеть ${f(hudNet)}, GPU ${f(hudGpu)}) · input→кадр ${hudLatency.toFixed(0)} ms · запросов ${remote.limit}${remote.lastError ? " · ОШИБКА: " + remote.lastError.slice(0, 60) : ""}${rec}`
       : `CLIENT ${fps} FPS · CPU ${(hudCpu / Math.max(1, hudFrames)).toFixed(1)} ms · input→frame ${hudLatency.toFixed(1)} ms${onFilmedScene() ? ` · до камеры съёмки ${novelty(filmed!, filePose()).toFixed(2)}` : ""}${rec}`;
     hudFrames = 0; hudCpu = 0; hudStart = now;
     showPose();
@@ -472,16 +606,24 @@ view.ondrop = (e) => {
   if (f) load(f).catch((err) => (status.textContent = `Ошибка: ${err.message}`));
 };
 
-// ?scene=<url> · ?render=<render-server url>&token=<token> (switches to server mode) · ?pose=x,y,z,yaw,pitch · ?speed=<units per second>
-const params = new URLSearchParams(location.search);
+// ?scene=<url> · ?render=<render-server url>&token=<token> (switches to server mode) · ?pose=x,y,z,yaw,pitch · ?speed=<units per second> · ?inflight=1…10|auto
+// ?session=<render-server url>&token=<token>: joins the shared viewing, together with ?render= or with an own file
+// The same parameters work after #: the browser does not send that part to the host of the page, so the token stays private.
+const params = linkParams(location.search, location.hash);
 const sceneUrl = params.get("scene");
 if (sceneUrl) loadUrl(sceneUrl).catch((err) => (status.textContent = `Ошибка: ${err.message}`));
 const p0 = params.get("pose")?.split(",").map(Number);
 if (p0?.length === 5 && p0.every(Number.isFinite)) { [pose.x, pose.y, pose.z, pose.yaw, pose.pitch] = p0; keepPose = true; }
 setSpeed(speed); // show the default
 setSpeed(Number(params.get("speed")), true); // missing or invalid: ignored
+if (params.get("inflight")) srvInFlight.value = params.get("inflight")!;
 if (params.get("render")) {
   srvUrl.value = params.get("render")!;
   srvToken.value = params.get("token") ?? "";
   setMode("server");
+}
+if (params.get("session")) {
+  srvUrl.value = params.get("session")!;
+  srvToken.value = params.get("token") ?? "";
+  joinSession();
 }
