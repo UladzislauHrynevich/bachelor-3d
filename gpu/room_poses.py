@@ -1,6 +1,8 @@
 """Pózy kamier vlastnej izby s maskou obrazoviek a bez nej (COLMAP) a kontrola náklonu stola.
 
 Prepis notebooku room-recolmap-masked (Kaggle, T4 x2, 23.12.2026, 4288 s; bočné náhľady vynechané).
+FEATURES=aliked zopakuje postup s príznakmi ALIKED a LightGlue (viď colmap_reference.py), aby sa zaregistrovalo viac
+snímok stien a stropu; výstup daj do iného priečinka.
 Varianty: mask / nomask × default / strict. Série X a Y používajú mask/sparse_default/0.
 
     pip install pycolmap-cuda12==4.2.1 scipy
@@ -14,6 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
+from colmap_reference import feature_options
 from room_level import cam_matrix, find_up, point_normals, unit
 
 # Čísla snímok videa b0c8b72a, na ktorých je daný nábytok
@@ -33,11 +36,13 @@ def step(mode, images, out, mask):
     out.mkdir(parents=True, exist_ok=True)
     db = out / "database.db"
     if mode == "match":
+        extraction, matching = feature_options(os.environ.get("FEATURES") or "sift")
         reader = pycolmap.ImageReaderOptions()
         if mask != "-":
             reader.mask_path = mask
-        pycolmap.extract_features(db, images, camera_mode=pycolmap.CameraMode.SINGLE, reader_options=reader)
-        pycolmap.match_exhaustive(db)
+        pycolmap.extract_features(db, images, camera_mode=pycolmap.CameraMode.SINGLE, reader_options=reader,
+                                  extraction_options=extraction)
+        pycolmap.match_exhaustive(db, matching_options=matching)
         return
     o = mapping_options(mode)
     sparse = out / f"sparse_{mode}"

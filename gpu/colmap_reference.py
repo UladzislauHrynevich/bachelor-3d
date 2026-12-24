@@ -3,11 +3,16 @@
 Parametre: jedna spoločná kamera pre všetky snímky (CameraMode.SINGLE), ostatné predvolené.
 Výstup v <out_dir>: database.db, sparse/<i>/ (modely), colmap_run.json (verzie, časy, štatistiky).
 
+FEATURES (premenná prostredia): „sift“ (predvolené, všetky doterajšie série) alebo „aliked“, naučené príznaky ALIKED
+s párovaním LightGlue. Dokumentácia COLMAP ich odporúča pri málo textúrovaných scénach. Modely si pycolmap stiahne pri
+prvom spustení, treba internet; s databázou SIFT sa nedajú kombinovať.
+
 Použitie:
     pip install pycolmap
     python gpu/colmap_reference.py <images_dir> <out_dir> [num_threads]
 """
 import json
+import os
 import platform
 import sys
 import time
@@ -22,6 +27,18 @@ def timed(fn, *args, **kwargs):
     return result, round(time.perf_counter() - t0, 1)
 
 
+def feature_options(name, num_threads=-1):
+    """Nastavenia príznakov a párovania, ktoré k sebe patria."""
+    extraction = pycolmap.FeatureExtractionOptions(num_threads=num_threads)
+    matching = pycolmap.FeatureMatchingOptions()
+    if name == "aliked":
+        extraction.type = pycolmap.FeatureExtractorType.ALIKED_N16ROT
+        matching.type = pycolmap.FeatureMatcherType.ALIKED_LIGHTGLUE
+    elif name != "sift":
+        raise ValueError(f"FEATURES: sift alebo aliked, nie {name}")
+    return extraction, matching
+
+
 def main(image_dir: Path, out_dir: Path, num_threads: int = -1):
     out_dir.mkdir(parents=True, exist_ok=True)
     database = out_dir / "database.db"
@@ -31,11 +48,12 @@ def main(image_dir: Path, out_dir: Path, num_threads: int = -1):
     images = sorted(p.name for p in image_dir.iterdir() if p.suffix.lower() in {".jpg", ".jpeg", ".png"})
 
     # počet vlákien neovplyvňuje výsledok, iba rýchlosť a RAM (12 vlákien x plné rozlíšenie ~10 GB)
-    extraction = pycolmap.FeatureExtractionOptions(num_threads=num_threads)
+    features = os.environ.get("FEATURES") or "sift"
+    extraction, matching = feature_options(features, num_threads)
     _, t_extract = timed(pycolmap.extract_features, database, image_dir,
                          camera_mode=pycolmap.CameraMode.SINGLE,
                          extraction_options=extraction)
-    _, t_match = timed(pycolmap.match_exhaustive, database)
+    _, t_match = timed(pycolmap.match_exhaustive, database, matching_options=matching)
     models, t_map = timed(pycolmap.incremental_mapping, database, image_dir, sparse)
 
     stats = []
@@ -60,6 +78,7 @@ def main(image_dir: Path, out_dir: Path, num_threads: int = -1):
         "image_dir": str(image_dir),
         "input_images": len(images),
         "camera_mode": "SINGLE",
+        "features": features,
         "other_parameters": "defaults",
         "extraction_options": extraction.todict(),
         "time_s": {"extract": t_extract, "match": t_match, "map": t_map,
