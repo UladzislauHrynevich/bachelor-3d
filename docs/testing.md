@@ -80,18 +80,18 @@
 - Поворот модели не меняет цвет гауссиан (SH) и согласован с их ориентацией.
 - Маска находит синий экран и не закрывает остальное.
 
-### `tests/test_frame_selection.py` — выбор резких кадров из видео (`backend/services/frame_selection.py`)
-- На видео, где резкий только каждый десятый кадр, выбираются именно резкие; из неподвижной части остаётся один кадр.
-- Через API: файлы на диске соответствуют номерам кадров в `frames.json`; неизвестный режим → 422.
-- Выбранный кадр не дальше четверти шага от равномерного; шум на белой стене не считается повтором.
+### `tests/test_frame_selection.py`: choosing sharp video frames (`backend/services/frame_selection.py`)
+- In a video where only every tenth frame is sharp, the sharp ones are chosen; a static part keeps a single frame.
+- Through the API: files on disk match the frame numbers in `frames.json`; an unknown mode → 422.
+- A chosen frame is at most a quarter of a step from the uniform position; noise on a white wall does not count as a duplicate.
 
-### `tests/test_report.py` — отчёт о реконструкции (`GET /processing-jobs/{id}/report`)
-- Незарегистрированные кадры собираются в отрезки видео со временем; архив тестового воркера не ломает отчёт.
+### `tests/test_report.py`: reconstruction report (`GET /processing-jobs/{id}/report`)
+- Unregistered frames are grouped into video segments with times; the test worker's archive does not break the report.
 
-### `tests/test_geometry.py`, `tests/test_train_options.py`, `tests/test_colmap_options.py` — скрипты `gpu/`
-- Туман, дыры и правильная глубина различаются на простых картах глубины.
-- `train_3dgs.py` целиком на CPU с настоящими стратегиями gsplat и упрощённым рендером: MCMC, absgrad, сброс, проверочные ракурсы. Нужны torch, gsplat, pycolmap, иначе пропускается. Качество так не проверяется.
-- `colmap_reference.py` целиком на синтетической сцене (нужны pycolmap и OpenCV).
+### `tests/test_geometry.py`, `tests/test_train_options.py`, `tests/test_colmap_options.py`: the `gpu/` scripts
+- Fog, holes and correct depth are told apart on simple depth maps.
+- The whole `train_3dgs.py` on a CPU with the real gsplat strategies and a simplified renderer: MCMC, absgrad, reset, validation views. Needs torch, gsplat and pycolmap, otherwise skipped. This does not check quality.
+- The whole `colmap_reference.py` on a synthetic scene (needs pycolmap and OpenCV).
 
 ## Что НЕ покрыто тестами (известные пробелы)
 
