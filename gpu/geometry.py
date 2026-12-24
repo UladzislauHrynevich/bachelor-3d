@@ -1,0 +1,44 @@
+"""Kontrola hĺbky modelu 3DGS podľa bodov COLMAP: hľadá „hmlu“ a plávajúce gaussiány pred povrchom.
+
+PSNR porovnáva len farbu. Gaussián visiaci pred stenou s podobnou farbou PSNR takmer nezmení, ale z iného miesta ho
+používateľ vidí ako hmlu. Tu sa v každom hodnotenom pohľade porovná očakávaná hĺbka modelu so vzdialenosťou bodov
+COLMAP, ktoré snímka naozaj vidí.
+
+    fog_share     podiel bodov, kde je model aspoň o 20 % bližšie ku kamere než bod
+    hole_share    podiel bodov, kde model takmer nič nevykreslil (alfa < 0,5)
+    depth_error   medián |hĺbka modelu - hĺbka bodu| / hĺbka bodu (len body s alfou >= 0,5)
+
+Obmedzenie: na stenách bez textúry COLMAP body nemá, preto sa tam hmla nemeria.
+"""
+import numpy as np
+
+NEAR = 0.8  # model bližšie než 80 % hĺbky bodu = hmla
+MIN_ALPHA = 0.5
+
+
+def depth_errors(depth, alpha, points, viewmat, K):
+    """Pomer hĺbky modelu k hĺbke bodu a alfa pre každý bod, ktorý padne do obrazu."""
+    if len(points) == 0:
+        return np.zeros((0, 2))
+    camera = points @ viewmat[:3, :3].T + viewmat[:3, 3]
+    camera = camera[camera[:, 2] > 1e-6]
+    pixel = camera @ np.asarray(K).T
+    # stred prvého pixelu má v COLMAP aj v gsplat súradnicu 0,5
+    x = np.floor(pixel[:, 0] / pixel[:, 2]).astype(int)
+    y = np.floor(pixel[:, 1] / pixel[:, 2]).astype(int)
+    inside = (x >= 0) & (x < depth.shape[1]) & (y >= 0) & (y < depth.shape[0])
+    x, y, z = x[inside], y[inside], camera[inside, 2]
+    return np.stack([depth[y, x] / z, alpha[y, x]], axis=1)
+
+
+def summarize_depth(views):
+    """Súhrn cez pohľady; None, ak v nich nie je žiadny bod COLMAP."""
+    rows = np.concatenate(views) if views else np.zeros((0, 2))
+    if len(rows) == 0:
+        return {"fog_share": None, "hole_share": None, "depth_error": None}
+    ratio, solid = rows[:, 0], rows[:, 1] >= MIN_ALPHA
+    return {
+        "fog_share": round(float((solid & (ratio < NEAR)).mean()), 4),
+        "hole_share": round(float((~solid).mean()), 4),
+        "depth_error": round(float(np.median(np.abs(ratio[solid] - 1))), 4) if solid.any() else None,
+    }
