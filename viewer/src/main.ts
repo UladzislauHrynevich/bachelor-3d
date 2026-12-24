@@ -229,7 +229,7 @@ function setMode(m: string) {
   remote.invalidate();
   shown = null;
   lastDrawn = 0;
-  if (serverMode && !remote.base) status.textContent = "Серверный режим: укажи адрес render-сервера и токен.";
+  if (serverMode && !remote.base) status.textContent = "Server mode: enter the render server URL and the token.";
 }
 modeSel.onchange = () => setMode(modeSel.value);
 srvUrl.onchange = srvToken.onchange = srvQ.onchange = srvScale.onchange = srvInFlight.onchange = () => setMode(modeSel.value);
@@ -270,25 +270,25 @@ const session = new SharedSession(() => {
 });
 
 function showSession() {
-  joinBtn.textContent = session.active ? "Выйти" : "Войти";
+  joinBtn.textContent = session.active ? "Leave" : "Join";
   unmarkBtn.disabled = !marker;
   const rows = session.you === null ? [] : [{ n: session.you, name: session.name }, ...session.people.values()].map((p, i) => {
     const row = document.createElement("div");
     const dot = Object.assign(document.createElement("span"), { textContent: "● " });
     dot.style.color = colorOf(p.n);
     // textové uzly: meno zo siete sa nikdy nevloží ako HTML / text nodes: a name from the network is never HTML
-    row.append(dot, nameOf(p) + (i === 0 ? " (вы)" : ""));
+    row.append(dot, nameOf(p) + (i === 0 ? " (you)" : ""));
     return row;
   });
-  const note = session.error ? `Ошибка: ${session.error}` : session.active && session.you === null ? "Подключаюсь…" : markerNote;
+  const note = session.error ? `Error: ${session.error}` : session.active && session.you === null ? "Connecting…" : markerNote;
   peopleList.replaceChildren(...rows, note);
 }
 session.onChange = showSession;
 
 function joinSession() {
-  if (!srvUrl.value.trim()) { markerNote = "Укажи URL и токен в разделе «Рендер» или открой ссылку сервера."; return showSession(); }
+  if (!srvUrl.value.trim()) { markerNote = "Enter the URL and token under Rendering, or open the server link."; return showSession(); }
   markerNote = "";
-  try { session.join(srvUrl.value.trim(), srvToken.value.trim()); } catch { markerNote = "Неверный URL сервера."; showSession(); }
+  try { session.join(srvUrl.value.trim(), srvToken.value.trim()); } catch { markerNote = "Invalid server URL."; showSession(); }
 }
 joinBtn.onclick = () => { if (!session.active) return joinSession(); marker = null; markerNote = ""; session.leave(); };
 unmarkBtn.onclick = () => { marker = null; showSession(); };
@@ -310,18 +310,18 @@ async function placeMarker(clientX: number, clientY: number) {
   const u = (clientX - box.left - r.x) / r.w, v = (clientY - box.top - r.y) / r.h;
   if (u < 0 || u > 1 || v < 0 || v > 1) return;
   let point: Vec3 | null = null;
-  markerNote = "Здесь нет поверхности.";
+  markerNote = "There is no surface here.";
   if (serverMode) {
     if (!shown) return;
     try { point = await remote.pick(shown.pose, { ...remoteParams(), w: shown.w, h: shown.h }, u, v); }
-    catch (e) { markerNote = `Метка не поставлена: ${(e as Error).message}`; }
+    catch (e) { markerNote = `Marker not placed: ${(e as Error).message}`; }
   } else if (mesh) {
     const ray = new THREE.Raycaster();
     ray.setFromCamera(new THREE.Vector2(2 * u - 1, 1 - 2 * v), camera);
     mesh.minRaycastOpacity = 0.5; // preskočiť hmlu pred povrchom / skip fog in front of the surface
     const hit = ray.intersectObject(mesh)[0];
     if (hit) point = hit.point.applyQuaternion(tilt.clone().invert()).toArray();
-  } else markerNote = "Сначала загрузи сцену.";
+  } else markerNote = "Load a scene first.";
   if (point) { marker = point; markerNote = ""; }
   showSession();
 }
@@ -359,7 +359,7 @@ function drawSession(dt: number) {
     avatars.push({ ...look, pos: world(p.pos), rot: tilt.clone().multiply(p.rot) });
     if (p.marker) markers.push({ ...look, pos: world(new THREE.Vector3(...p.marker)) });
   }
-  if (marker && session.you !== null) markers.push({ color: colorOf(session.you), name: "вы", pos: world(new THREE.Vector3(...marker)) });
+  if (marker && session.you !== null) markers.push({ color: colorOf(session.you), name: "you", pos: world(new THREE.Vector3(...marker)) });
   drawOverlay(g, overlayCamera, pictureRect(), avatars, markers);
 }
 
@@ -384,7 +384,7 @@ function startOrbit(now: number) {
   const height = radius * 0.3;
   orbit = { cx: c.x, cy: c.y, cz: c.z, radius, height, periodSec: Math.max(2, Number(orbitSec.value) || 20), start: now };
   if (!recording) recBtn.click();
-  orbitBtn.textContent = "Облёт…";
+  orbitBtn.textContent = "Orbiting…";
   orbitBtn.disabled = true;
 }
 
@@ -393,7 +393,7 @@ function stepOrbit(now: number) {
   const t = (now - orbit.start) / 1000;
   if (t >= orbit.periodSec) {
     orbit = null;
-    orbitBtn.textContent = "Облёт";
+    orbitBtn.textContent = "Orbit";
     orbitBtn.disabled = false;
     if (recording) recBtn.click();
     return;
@@ -422,11 +422,11 @@ const onFilmedScene = () => !!filmed && !serverMode && !!mesh && new RegExp(film
 routeBtn.onclick = async () => {
   if (route) return endRoute(); // druhé kliknutie trasu predčasne ukončí / second click stops early
   if (orbit) return;
-  if (!serverMode && !mesh) { status.textContent = "Сначала загрузи сцену."; return; }
+  if (!serverMode && !mesh) { status.textContent = "Load a scene first."; return; }
   try {
     const r = await loadRoute();
     if (!serverMode && !onFilmedScene()) {
-      status.textContent = `Маршрут снят для другой сцены: ${r.name}. Файл должен называться ${r.scene}….ply`;
+      status.textContent = `This route belongs to another scene: ${r.name}. The file name must be ${r.scene}….ply`;
       return;
     }
     if (recording) recBtn.click(); // meranie začína s prázdnym záznamom / the benchmark starts with an empty recording
@@ -436,12 +436,12 @@ routeBtn.onclick = async () => {
     route = { ...r, start: performance.now(), shift: Number(routeShift.value) || 0 };
     recBtn.click();
     orbitBtn.disabled = true;
-    routeBtn.textContent = "Стоп маршрут";
-  } catch (e) { status.textContent = `Маршрут не загрузился: ${(e as Error).message}`; }
+    routeBtn.textContent = "Stop route";
+  } catch (e) { status.textContent = `Route failed to load: ${(e as Error).message}`; }
 };
 function endRoute() {
   route = null;
-  routeBtn.textContent = "Маршрут съёмки";
+  routeBtn.textContent = "Filming route";
   orbitBtn.disabled = false;
   if (recording) recBtn.click();
 }
@@ -457,8 +457,8 @@ function stepRoute(now: number) {
 function setup(): string {
   const gl = renderer.getContext(), ext = gl.getExtension("WEBGL_debug_renderer_info");
   const size = serverMode ? `${remoteCanvas.width}×${remoteCanvas.height}` : `${renderer.domElement.width}×${renderer.domElement.height}`;
-  const gpu = serverMode ? "GPU сервера" : String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
-  const n = serverMode ? "" : ` · ${(mesh?.packedSplats?.numSplats ?? 0).toLocaleString()} сплатов`;
+  const gpu = serverMode ? "server GPU" : String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+  const n = serverMode ? "" : ` · ${(mesh?.packedSplats?.numSplats ?? 0).toLocaleString()} splats`;
   return `${size}${n}\n${gpu}`;
 }
 
@@ -493,8 +493,8 @@ renderer.setAnimationLoop((now: number) => {
     const rec = recording ? ` · REC ${recorder.samples.length}` : "";
     const f = (v: number | null) => (v === null ? "—" : v.toFixed(1));
     hud.textContent = serverMode
-      ? `SERVER ${fps} FPS · RTT ${hudRtt.toFixed(0)} ms (сеть ${f(hudNet)}, GPU ${f(hudGpu)}) · input→кадр ${hudLatency.toFixed(0)} ms · запросов ${remote.limit}${remote.lastError ? " · ОШИБКА: " + remote.lastError.slice(0, 60) : ""}${rec}`
-      : `CLIENT ${fps} FPS · CPU ${(hudCpu / Math.max(1, hudFrames)).toFixed(1)} ms · input→frame ${hudLatency.toFixed(1)} ms${onFilmedScene() ? ` · до камеры съёмки ${novelty(filmed!, filePose()).toFixed(2)}` : ""}${rec}`;
+      ? `SERVER ${fps} FPS · RTT ${hudRtt.toFixed(0)} ms (network ${f(hudNet)}, GPU ${f(hudGpu)}) · input→frame ${hudLatency.toFixed(0)} ms · requests ${remote.limit}${remote.lastError ? " · ERROR: " + remote.lastError.slice(0, 60) : ""}${rec}`
+      : `CLIENT ${fps} FPS · CPU ${(hudCpu / Math.max(1, hudFrames)).toFixed(1)} ms · input→frame ${hudLatency.toFixed(1)} ms${onFilmedScene() ? ` · to filming camera ${novelty(filmed!, filePose()).toFixed(2)}` : ""}${rec}`;
     hudFrames = 0; hudCpu = 0; hudStart = now;
     showPose();
   }
@@ -502,15 +502,15 @@ renderer.setAnimationLoop((now: number) => {
 
 recBtn.onclick = () => {
   recording = !recording;
-  recBtn.textContent = recording ? "Стоп" : "Запись";
+  recBtn.textContent = recording ? "Stop" : "Record";
   if (recording) { recorder.clear(); csvBtn.disabled = true; return; }
   csvBtn.disabled = !recorder.samples.length;
-  const fmt = (s: ReturnType<Recorder["summary"]>) => s ? `среднее ${s.mean.toFixed(1)} · p50 ${s.p50.toFixed(1)} · p95 ${s.p95.toFixed(1)} мс (n=${s.n})` : "нет данных";
+  const fmt = (s: ReturnType<Recorder["summary"]>) => s ? `mean ${s.mean.toFixed(1)} · p50 ${s.p50.toFixed(1)} · p95 ${s.p95.toFixed(1)} ms (n=${s.n})` : "no data";
   const fps = recorder.fps();
   const rows: [string, SummaryKey][] = serverMode
-    ? [["кадр", "dt"], ["поза→кадр", "poseLatency"], ["ввод→кадр", "inputLatency"], ["RTT", "rtt"], ["сеть", "net"], ["сервер", "server"], ["GPU-рендер", "gpuRender"], ["декод+вывод", "cpu"]]
-    : [["кадр", "dt"], ["CPU", "cpu"], ["ввод→кадр", "inputLatency"]];
-  status.textContent = `${serverMode ? "Сервер" : "Клиент"} · записано кадров: ${recorder.samples.length}\n${fps ? `FPS: средний ${fps.mean.toFixed(1)} · худший 1 % ${fps.low1.toFixed(1)}\n` : ""}${setup()}\n` + rows.map(([n, k]) => `${n}: ${fmt(recorder.summary(k))}`).join("\n");
+    ? [["frame", "dt"], ["pose→frame", "poseLatency"], ["input→frame", "inputLatency"], ["RTT", "rtt"], ["network", "net"], ["server", "server"], ["GPU render", "gpuRender"], ["decode+draw", "cpu"]]
+    : [["frame", "dt"], ["CPU", "cpu"], ["input→frame", "inputLatency"]];
+  status.textContent = `${serverMode ? "Server" : "Client"} · frames recorded: ${recorder.samples.length}\n${fps ? `FPS: mean ${fps.mean.toFixed(1)} · worst 1 % ${fps.low1.toFixed(1)}\n` : ""}${setup()}\n` + rows.map(([n, k]) => `${n}: ${fmt(recorder.summary(k))}`).join("\n");
 };
 csvBtn.onclick = () => {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
@@ -543,14 +543,14 @@ function frame(min: THREE.Vector3, max: THREE.Vector3) {
 }
 
 async function load(file: File) {
-  status.textContent = `Читаю ${file.name}…`;
+  status.textContent = `Reading ${file.name}…`;
   await loadBuffer(await file.arrayBuffer(), file.name);
 }
 
 // SK: ?scene=<url>: scéna z backendu
 // EN: ?scene=<url>: a scene from the backend, e.g. http://127.0.0.1:8000/processing-jobs/<job_id>/scene.ply
 async function loadUrl(url: string) {
-  status.textContent = `Скачиваю ${url}…`;
+  status.textContent = `Downloading ${url}…`;
   const res = await fetch(url);
   if (!res.ok) throw new Error(`${res.status} ${res.statusText} — ${url}`);
   const name = new URL(url, location.href).pathname.split("/").pop() || "scene.ply";
@@ -571,7 +571,7 @@ async function loadBuffer(buf: ArrayBuffer, name: string) {
       buildAxisSliders();
     }
   } catch (e) {
-    status.textContent = `PLY не редактируется: ${(e as Error).message}. Только просмотр.`;
+    status.textContent = `PLY cannot be edited: ${(e as Error).message}. View only.`;
   }
   await show(new Uint8Array(buf), file.name);
   restoreTilt();
@@ -580,11 +580,11 @@ async function loadBuffer(buf: ArrayBuffer, name: string) {
     frame(new THREE.Vector3(...full.min), new THREE.Vector3(...full.max));
     edit.disabled = false;
     syncBox();
-    status.textContent = `${file.name}\n${ply.count.toLocaleString()} сплатов`;
+    status.textContent = `${file.name}\n${ply.count.toLocaleString()} splats`;
   } else {
     const b = mesh!.getBoundingBox(true);
     frame(b.min, b.max);
-    if (!status.textContent?.startsWith("PLY")) status.textContent = `${file.name}\nтолько просмотр`;
+    if (!status.textContent?.startsWith("PLY")) status.textContent = `${file.name}\nview only`;
   }
 }
 
@@ -623,7 +623,7 @@ function scheduleApply() {
 async function apply() {
   if (!ply) return;
   const { bytes, kept } = filterPly(ply, filter);
-  status.textContent = `${fileName}\nОставлено ${kept.toLocaleString()} из ${ply.count.toLocaleString()}`;
+  status.textContent = `${fileName}\nKept ${kept.toLocaleString()} of ${ply.count.toLocaleString()}`;
   await show(bytes, fileName);
 }
 
@@ -637,7 +637,7 @@ $("export").onclick = () => {
 
 $<HTMLInputElement>("file").onchange = (e) => {
   const f = (e.target as HTMLInputElement).files?.[0];
-  if (f) load(f).catch((err) => (status.textContent = `Ошибка: ${err.message}`));
+  if (f) load(f).catch((err) => (status.textContent = `Error: ${err.message}`));
 };
 view.ondragover = (e) => { e.preventDefault(); document.body.classList.add("dragover"); };
 view.ondragleave = () => document.body.classList.remove("dragover");
@@ -645,7 +645,7 @@ view.ondrop = (e) => {
   e.preventDefault();
   document.body.classList.remove("dragover");
   const f = e.dataTransfer?.files[0];
-  if (f) load(f).catch((err) => (status.textContent = `Ошибка: ${err.message}`));
+  if (f) load(f).catch((err) => (status.textContent = `Error: ${err.message}`));
 };
 
 // SK: ?render= s tokenom zapne režim servera, ?speed= je v jednotkách za sekundu. ?session= s tokenom pripojí do
@@ -656,7 +656,7 @@ view.ondrop = (e) => {
 // The same parameters work after #: the browser does not send that part to the host of the page, so the token stays private.
 const params = linkParams(location.search, location.hash);
 const sceneUrl = params.get("scene");
-if (sceneUrl) loadUrl(sceneUrl).catch((err) => (status.textContent = `Ошибка: ${err.message}`));
+if (sceneUrl) loadUrl(sceneUrl).catch((err) => (status.textContent = `Error: ${err.message}`));
 const p0 = params.get("pose")?.split(",").map(Number);
 if (p0?.length === 5 && p0.every(Number.isFinite)) { [pose.x, pose.y, pose.z, pose.yaw, pose.pitch] = p0; keepPose = true; }
 setSpeed(speed); // zobraziť predvolenú hodnotu / show the default

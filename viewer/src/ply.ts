@@ -21,29 +21,29 @@ export function parsePly(buf: ArrayBuffer): Ply {
   const bytes = new Uint8Array(buf);
   const head = new TextDecoder().decode(bytes.subarray(0, Math.min(bytes.length, 64 * 1024)));
   const end = head.indexOf("end_header\n");
-  if (!head.startsWith("ply") || end < 0) throw new Error("Не PLY-файл");
+  if (!head.startsWith("ply") || end < 0) throw new Error("Not a PLY file");
   const header = head.slice(0, end);
-  if (!header.includes("format binary_little_endian")) throw new Error("Поддерживается только binary_little_endian PLY");
+  if (!header.includes("format binary_little_endian")) throw new Error("Only binary_little_endian PLY is supported");
 
   let count = -1, stride = 0, inVertex = false;
   const offsets: Record<string, number> = {};
   for (const line of header.split("\n")) {
     const p = line.trim().split(/\s+/);
     if (p[0] === "element") {
-      if (count >= 0 && inVertex) throw new Error("PLY с несколькими element не поддерживается");
+      if (count >= 0 && inVertex) throw new Error("PLY with more than one element is not supported");
       inVertex = p[1] === "vertex";
       if (inVertex) count = Number(p[2]);
     } else if (p[0] === "property" && inVertex) {
-      if (p[1] === "list") throw new Error("list-свойства не поддерживаются");
+      if (p[1] === "list") throw new Error("list properties are not supported");
       const size = SIZES[p[1]];
-      if (!size) throw new Error(`Неизвестный тип ${p[1]}`);
+      if (!size) throw new Error(`Unknown type ${p[1]}`);
       offsets[p[2]] = stride;
       stride += size;
     }
   }
-  for (const k of ["x", "y", "z"]) if (!(k in offsets)) throw new Error(`Нет свойства ${k}`);
+  for (const k of ["x", "y", "z"]) if (!(k in offsets)) throw new Error(`Missing property ${k}`);
   const start = new TextEncoder().encode(head.slice(0, end + "end_header\n".length)).length;
-  if (start + count * stride > bytes.length) throw new Error("Файл обрезан");
+  if (start + count * stride > bytes.length) throw new Error("File is truncated");
   return { header, count, stride, offsets, body: bytes.subarray(start, start + count * stride) };
 }
 

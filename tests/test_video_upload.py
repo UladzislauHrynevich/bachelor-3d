@@ -507,4 +507,4 @@ def test_ui_is_served(api):
 
     assert response.status_code == 200
     assert "text/html" in response.headers["content-type"]
-    assert "Запустить обработку" in response.text
+    assert "Start processing" in response.text
