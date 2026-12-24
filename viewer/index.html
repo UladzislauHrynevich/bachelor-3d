@@ -7,7 +7,14 @@
   <style>
     body { margin: 0; font: 13px system-ui, sans-serif; background: #111; color: #ddd; display: flex; height: 100vh; overflow: hidden; }
     #panel { width: 270px; padding: 12px; background: #1b1b1b; overflow-y: auto; box-sizing: border-box; }
-    #view { flex: 1; position: relative; }
+    #view { flex: 1; position: relative; min-width: 0; touch-action: none; }
+    #panel-toggle { display: none; position: fixed; right: 8px; bottom: 8px; z-index: 2; padding: 10px 14px; }
+    @media (max-width: 700px), (max-height: 500px) { /* phone: the panel opens over the scene */
+      body { height: 100dvh; }
+      #panel { display: none; position: fixed; inset: 0 auto 0 0; z-index: 1; }
+      .panel-open #panel { display: block; }
+      #panel-toggle { display: block; }
+    }
     canvas { display: block; }
     h1 { font-size: 15px; margin: 0 0 10px; }
     fieldset { border: 1px solid #333; margin: 10px 0; padding: 8px; }
@@ -21,6 +28,8 @@
     #hud { position: absolute; top: 8px; left: 8px; font: 12px monospace; background: #000a; padding: 3px 6px; pointer-events: none; }
     input[type=number], input[type=text], select { width: 100%; box-sizing: border-box; background: #222; color: #ddd; border: 1px solid #444; }
     #remote { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+    #overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    #people { margin-top: 6px; overflow-wrap: anywhere; }
     small { color: #888; display: block; margin-top: 4px; }
     .dragover #drop { background: #2a5bd733; color: #fff; }
     [hidden] { display: none !important; } /* #drop sets display: grid, which would override the hidden attribute */
@@ -38,7 +47,7 @@
       <label>yaw° <input type="number" id="pose-yaw" step="1" /></label>
       <label>pitch° <input type="number" id="pose-pitch" step="1" /></label>
       <label>скорость, ед./с <input type="number" id="speed" min="0" step="any" /></label>
-      <small>WASD — движение, Q/E — вниз/вверх, Shift — быстрее, +/− — скорость, мышь с зажатой кнопкой — поворот</small>
+      <small>WASD — движение, Q/E — вниз/вверх, Shift — быстрее, +/− — скорость, мышь с зажатой кнопкой — поворот. На телефоне: один палец — поворот, два — движение (развести — вперёд)</small>
       <button id="tilt-reset" class="secondary">Сбросить наклон</button>
       <small>Z / C — выровнять горизонт (Shift — быстрее). Выровняй один вид, повернись на 90° и выровняй ещё раз. Наклон запоминается для файла; только режим «клиент».</small>
     </fieldset>
@@ -49,7 +58,16 @@
       <label>токен <input type="text" id="srv-token" /></label>
       <label>JPEG q <input type="range" id="srv-q" min="30" max="95" step="5" value="80" /></label>
       <label>размер <select id="srv-scale"><option value="1">100 %</option><option value="0.75">75 %</option><option value="0.5" selected>50 %</option><option value="0.25">25 %</option></select></label>
-      <small>Сервер: python gpu/render_server.py … --tunnel; URL и токен он печатает при старте. Размер — доля окна, отправляемая на сервер.</small>
+      <label>запросов сразу <select id="srv-inflight"><option value="auto" selected>авто</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>8</option><option>10</option></select></label>
+      <small>Сервер: python gpu/render_server.py … --tunnel; ссылку на вьюер он печатает при старте. Размер — доля окна, отправляемая на сервер.</small>
+    </fieldset>
+    <fieldset>
+      <legend>Вместе</legend>
+      <label>имя <input type="text" id="nickname" maxlength="24" placeholder="Гость" /></label>
+      <button id="join">Войти</button>
+      <button id="unmark" class="secondary" disabled>Убрать метку</button>
+      <div id="people"></div>
+      <small>Все, кто открыл ссылку «SPOLOČNÁ PREHLIADKA» с сервера, видят камеры друг друга. Двойной клик или двойное касание ставит метку в сцене. В режиме «клиент» у всех должен быть открыт один и тот же файл.</small>
     </fieldset>
     <fieldset>
       <legend>Замеры</legend>
@@ -71,7 +89,8 @@
     </fieldset>
     <div id="status">Перетащи файл в окно или выбери выше.</div>
   </div>
-  <div id="view"><canvas id="remote" hidden></canvas><div id="hud"></div><div id="drop">Перетащи .ply / .splat / .spz сюда</div></div>
+  <button id="panel-toggle">Меню</button>
+  <div id="view"><canvas id="remote" hidden></canvas><canvas id="overlay" hidden></canvas><div id="hud"></div><div id="drop">Перетащи .ply / .splat / .spz сюда</div></div>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

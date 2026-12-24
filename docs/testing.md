@@ -48,8 +48,8 @@
 ### `tests/test_video_upload.py` — загрузка видео и извлечение кадров
 - `select_frame_indices` (выбор номеров кадров): номера уникальны и распределены равномерно (параметризация: 120/10, 120/120, 1000/300, 2001/2000, 37/10); не больше, чем кадров в видео.
 - `POST /projects/{id}/video`:
-  - извлекается ровно `frame_count` кадров; если просят больше, чем есть, берутся все; по умолчанию 300 (ограничено длиной тестового видео); максимум 2000;
-  - извлечённые кадры совпадают с выбранными номерами: для 3 кадров эталон декодируется отдельным вызовом `ffmpeg -vf select=eq(n,…)`, пиксели сравниваются побайтно;
+  - exactly `frame_count` frames are extracted; if more are requested than exist, all are taken; without `frame_count` the recommended number is used (1 frame per second, from 200 to 300, at most 3 frames per second for a short video); the maximum is 2000;
+  - the extracted frames match the chosen numbers: for 3 frames the reference is decoded by a separate `ffmpeg -vf select=eq(n,…)` call and the pixels are compared byte by byte;
   - не видео / картинка без видеопотока → 400; `frame_count` вне диапазона (0, 9, 2001, 5000) → 422; слишком большой файл (лимит в тесте подменён на 1000 байт) → 413, и файл удаляется;
   - неизвестный проект → 404;
   - откат (`test_ffmpeg_failure_rolls_back`, несмотря на имя, ломает **базу данных** после извлечения): статус `failed`, текст ошибки сохранён, в `input/` пусто, записей `ProjectImage` нет;
@@ -71,6 +71,9 @@
 - Заголовок PLY: разбор и отказ на не-PLY, ASCII, не-float свойства, отсутствие x.
 - Параметры запроса: значения по умолчанию; отказ на отсутствующий параметр, NaN, pitch > 90, ширину > 1920, не-число.
 - HTTP-обработчик с подставным рендерером: /health → 200, без токена или с неверным → 403, плохие параметры → 400, неизвестный путь → 404, JPEG + CORS + заголовки времени.
+
+### `tests/test_session.py` — совместный просмотр (`gpu/session.py`)
+Обмен состоянием, опоздавшие запросы, выход и таймаут, лимит участников, неверный ввод, HTTP, точка сцены под курсором (`/pick` с поддельной глубиной).
 
 ### `tests/test_room.py` — скрипты своей комнаты, серии V–Y (`gpu/run_room.py`, `gpu/room_*.py`)
 Нужны `numpy` и `opencv-python-headless`; без numpy пропускается весь файл, без OpenCV только проверка масок.

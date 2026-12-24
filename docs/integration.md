@@ -57,14 +57,21 @@ python gpu/render_server.py --job <job_id> --backend http://<бэкенд>:8000 
 ## Воркер на Kaggle/Colab (16.12.2026)
 
 ```bash
-# на машине с бэкендом
-WORKER_TOKEN=<случайная строка> uvicorn backend.main:app      # эндпоинты воркера требуют токен
-cloudflared tunnel --url http://localhost:8000                 # публичный адрес бэкенда
+# 1. на машине с бэкендом
+uvicorn backend.main:app
 
-# в ноутбуке Kaggle (GPU, Internet on), из корня репозитория
+# 2. в Colab: gpu/colab_worker.ipynb, ячейка 3 печатает готовую команду
+# 3. на машине с бэкендом, из корня репозитория, во втором терминале
+python scripts/connect_gpu.py 'https://….trycloudflare.com#worker:…'
+```
+
+Соединение открывает домашний компьютер: HTTPS на порт 443 (WebSocket, программа chisel, скачивается сама в `~/.cache/bachelor3d`). Cloudflare quick tunnel работает на стороне ноутбука. Раньше cloudflared запускался дома, а ему нужен исходящий порт 7844: 22.12 сеть его блокировала, после повторов Cloudflare отвечал 429. Бэкенд больше не виден из интернета: доступ к нему есть только у процессов внутри ноутбука. После обрыва связь восстанавливается сама, воркер повторяет запросы около 5 минут. Если ноутбук напечатал новую команду, старую остановить и запустить новую. Код: `gpu/tunnel.py`.
+
+Без ноутбука, если адрес бэкенда доступен напрямую:
+
+```bash
 pip install gsplat==1.5.3 pycolmap-cuda12==4.2.1 httpx
-BACKEND_URL=https://<туннель>.trycloudflare.com WORKER_TOKEN=<та же строка> \
-WORKER_PIPELINE=3dgs python -m backend.worker.worker
+BACKEND_URL=<адрес> WORKER_TOKEN=<строка> WORKER_PIPELINE=3dgs python -m backend.worker.worker
 ```
 
 | Переменная | Где | Смысл |
@@ -79,8 +86,10 @@ WORKER_PIPELINE=3dgs python -m backend.worker.worker
 | `FEATURES` | worker | `sift` (default) or `aliked` for low-texture scenes; `aliked` is untested |
 | `LEVEL_SCENE` | worker | `1`: the finished scene is rotated upright, the rotation is stored in `scene_transform.json` |
 
-Готовый ноутбук для Colab: `gpu/colab_worker.ipynb`. Архив больше 50 МБ воркер отправляет частями (`POST /processing-jobs/{id}/result/parts`), потому что туннель Cloudflare не пропускает запросы больше 100 МБ.
+Готовый ноутбук для Colab: `gpu/colab_worker.ipynb`. Архив воркер отправляет частями по 50 МБ (`POST /processing-jobs/{id}/result/parts`): после обрыва повторяется только одна часть.
 
 `result.zip` for `3dgs`: `point_cloud.ply`, `metrics.json`, `renders/*.png`, `colmap_run.json`, `scene_transform.json`, `logs/colmap.log`, `logs/train.log`, `logs/level.log`.
 
 Проверено: полный путь с `WORKER_PIPELINE=test` и токеном (бэкенд на SQLite, worker через HTTP: 401 без токена, claim → input.zip → result → completed). Конвейер `3dgs` проверен тестами с подменой обоих GPU-шагов (`tests/test_worker_pipeline.py`); **на настоящем GPU ещё не запускался.**
+
+Соединение проверено 24.12 на одной машине без Cloudflare: настоящие chisel, бэкенд и воркер, архив 120 МБ, связь оборвана перед отправкой и восстановлена через 12 с, файл дошёл без изменений. **Через настоящий quick tunnel из Colab не проверено.**
