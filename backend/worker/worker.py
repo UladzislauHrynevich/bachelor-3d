@@ -1,6 +1,7 @@
 from pathlib import Path
 import json
 import os
+import time
 import zipfile
 
 import httpx
@@ -15,6 +16,10 @@ TRANSFER_TIMEOUT = httpx.Timeout(30.0, read=600.0, write=600.0)
 PIPELINE = os.getenv("WORKER_PIPELINE", "test")
 # Rovnaký token ako WORKER_TOKEN na backende (ak je tam nastavený).
 HEADERS = {"Authorization": f"Bearer {os.environ['WORKER_TOKEN']}"} if os.getenv("WORKER_TOKEN") else {}
+
+
+# Cloudflare (aj quick tunnel) odmietne telo požiadavky nad 100 MB chybou 413; scéna 3DGS má bežne 200+ MB.
+PART_SIZE = 50 * 1024 * 1024
 
 
 def claim_job():
@@ -56,6 +61,9 @@ def extract_input(archive: Path, destination: Path):
 
 
 def upload_result(job_id: str, archive_path: Path):
+    if archive_path.stat().st_size > PART_SIZE:
+        return upload_result_in_parts(job_id, archive_path)
+
     with archive_path.open("rb") as archive:
         response = httpx.post(
             f"{BACKEND_URL}/processing-jobs/{job_id}/result",
@@ -71,6 +79,34 @@ def upload_result(job_id: str, archive_path: Path):
         )
 
     response.raise_for_status()
+    return response.json()
+
+
+def upload_result_in_parts(job_id: str, archive_path: Path, attempts: int = 5):
+    """Veľký result.zip po častiach; pri výpadku tunela sa opakuje len jedna časť."""
+    total = -(-archive_path.stat().st_size // PART_SIZE)
+    with archive_path.open("rb") as archive:
+        for index in range(total):
+            chunk = archive.read(PART_SIZE)
+            for attempt in range(1, attempts + 1):
+                try:
+                    response = httpx.post(
+                        f"{BACKEND_URL}/processing-jobs/{job_id}/result/parts",
+                        params={"index": index, "total": total},
+                        files={"part": (f"{index:05d}", chunk, "application/octet-stream")},
+                        headers=HEADERS,
+                        timeout=TRANSFER_TIMEOUT,
+                    )
+                    response.raise_for_status()
+                    break
+                except httpx.HTTPError as error:
+                    # 4xx sa opakovaním nezmení (zlý token, úloha nie je v processing)
+                    status = getattr(getattr(error, "response", None), "status_code", 500)
+                    if attempt == attempts or status < 500:
+                        raise
+                    print(f"part {index + 1}/{total}: {error}; retry {attempt}")
+                    time.sleep(5 * attempt)
+            print(f"part {index + 1}/{total} uploaded", flush=True)
     return response.json()
 
 
