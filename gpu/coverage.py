@@ -1,4 +1,4 @@
-"""Pokrytie testovacích pohľadov trénovacími snímkami, len z póz a bodov COLMAP (bez tréningu 3DGS).
+"""SK: Pokrytie testovacích pohľadov trénovacími snímkami, len z póz a bodov COLMAP (bez tréningu 3DGS).
 
 Pre každý testovací pohľad:
   angle_deg    uhol k najbližšej trénovacej kamere: medián cez body scény viditeľné v pohľade,
@@ -6,6 +6,15 @@ Pre každý testovací pohľad:
   seen_by_2    podiel bodov pohľadu, ktoré vidia aspoň 2 trénovacie snímky
 
 Použitie: python gpu/coverage.py <priečinok s images.txt a points3D.txt> <splits.json> <out.csv>
+
+EN: Coverage of the test views by the training images, only from COLMAP poses and points (no 3DGS training).
+
+For each test view:
+  angle_deg    angle to the nearest training camera: median over the scene points visible in the view,
+               minimum over the training images that share at least 30 points with it
+  seen_by_2    share of the points of the view seen by at least 2 training images
+
+Usage: python gpu/coverage.py <folder with images.txt and points3D.txt> <splits.json> <out.csv>
 """
 import csv
 import json

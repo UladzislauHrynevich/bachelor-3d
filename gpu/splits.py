@@ -1,4 +1,4 @@
-"""Pevné rozdelenie snímok na testovacie a trénovacie podmnožiny.
+"""SK: Pevné rozdelenie snímok na testovacie a trénovacie podmnožiny.
 
 Test: každá 8. snímka (index % 8 == 0) zo všetkých snímok zoradených podľa mena
       — protokol Mip-NeRF 360, použitý v 3DGS [Kerbl et al. 2023].
@@ -8,6 +8,14 @@ Tréning N: zvyšné snímky. Menšie podmnožiny vznikajú postupným vyhadzova
 
 Použitie:
     python gpu/splits.py <images_dir> <out.json>
+
+EN: Fixed split of the images into test and training subsets.
+
+Test: every 8th image (index % 8 == 0) of all images sorted by name
+      (Mip-NeRF 360 protocol, used in 3DGS [Kerbl et al. 2023]).
+Training N: the other images. Smaller subsets are made by gradually dropping images
+      from the current set: every 10th -> 0.9N, from it every 9th -> 0.8N, ... every 4th -> 0.3N.
+      The subsets are nested (0.3N ⊂ 0.4N ⊂ ... ⊂ N).
 """
 import json
 import sys
@@ -17,7 +25,10 @@ TEST_EVERY = 8
 
 
 def drop_every(items, k):
-    """Odstráni každý k-ty prvok (k-ty, 2k-ty, ...), poradie zostáva."""
+    """SK: Odstráni každý k-ty prvok (k-ty, 2k-ty, ...), poradie zostáva.
+
+    EN: Removes every k-th element (k-th, 2k-th, ...), the order stays.
+    """
     return [x for i, x in enumerate(items) if (i + 1) % k != 0]
 
 

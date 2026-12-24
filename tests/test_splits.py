@@ -8,7 +8,7 @@ def test_drop_every_removes_kth_items():
 
 
 def test_test_views_are_every_8th_of_sorted_names():
-    splits = make_splits(reversed(NAMES))  # poradie vstupu nehrá rolu
+    splits = make_splits(reversed(NAMES))  # poradie vstupu nehrá rolu / the input order does not matter
     assert splits["test"] == NAMES[::8]
     assert len(splits["test"]) == 16
 

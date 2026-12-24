@@ -1,4 +1,7 @@
-"""Prevod kamery COLMAP na pózu viewera v gpu/bench_render.py (bez GPU)."""
+"""SK: Prevod kamery COLMAP na pózu viewera v gpu/bench_render.py (bez GPU).
+
+EN: Conversion of a COLMAP camera to a viewer pose in gpu/bench_render.py (no GPU).
+"""
 import pytest
 
 from gpu.bench_render import pct, viewmat_to_pose

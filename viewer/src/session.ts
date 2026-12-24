@@ -1,4 +1,7 @@
-// Shared viewing: sends this viewer's camera and marker to POST /session of gpu/render_server.py, keeps the others.
+// SK: Spoločná prehliadka: posiela kameru a značku tohto viewera na POST /session v gpu/render_server.py a uchováva
+// ostatných. Všetky polohy sú v spoločných súradniciach: svet viewera bez vyrovnania používateľom, pozri
+// gpu/session.py.
+// EN: Shared viewing: sends this viewer's camera and marker to POST /session of gpu/render_server.py, keeps the others.
 // All positions are in the shared frame: viewer world without the user levelling, see gpu/session.py.
 
 import * as THREE from "three";
@@ -10,7 +13,9 @@ type RawPerson = { n: number; name: string } & MyState;
 export type Person = { n: number; name: string; marker: Vec3 | null; pos: THREE.Vector3; rot: THREE.Quaternion; to: MyState };
 
 const INTERVAL_MS = 100;
-const MAX_BUSY = 3; // the browser allows 6 connections per HTTP/1.1 server and the frames need them too
+// SK: prehliadač dovolí 6 spojení na jeden server HTTP/1.1 a potrebujú ich aj snímky
+// EN: the browser allows 6 connections per HTTP/1.1 server and the frames need them too
+const MAX_BUSY = 3;
 const SMOOTH_MS = 80;
 const COLORS = ["#ff6b5e", "#4fc3f7", "#ffd54f", "#81c784", "#ba68c8", "#ff9f43", "#f48fb1", "#b0bec5"];
 
@@ -19,16 +24,19 @@ export const nameOf = (p: { n: number; name: string }) => p.name || `Гость 
 
 export class SharedSession {
   people = new Map<number, Person>();
-  you: number | null = null; // my number, null until the server answers
+  you: number | null = null; // moje číslo, null, kým server neodpovie / my number, null until the server answers
   active = false;
   name = "";
   error = "";
-  onChange: () => void = () => {}; // joined, left, error, or the list of people changed
+  // pripojenie, odchod, chyba alebo zmena zoznamu ľudí / joined, left, error, or the list of people changed
+  onChange: () => void = () => {};
   private url = "";
   private token = "";
   private id = "";
   private seq = 0;
-  private shownSeq = 0; // newest answer applied; older ones arriving later are dropped
+  // SK: najnovšia použitá odpoveď; staršie, ktoré prídu neskôr, sa zahodia
+  // EN: newest answer applied; older ones arriving later are dropped
+  private shownSeq = 0;
   private busy = 0;
   private timer: ReturnType<typeof setInterval> | undefined;
   private retryAt = 0;
@@ -39,12 +47,14 @@ export class SharedSession {
     this.leave();
     this.url = new URL("session", base.endsWith("/") ? base : base + "/").toString();
     this.token = token;
-    // not crypto.randomUUID: it is missing on http pages other than localhost
+    // SK: nie crypto.randomUUID: na stránkach http mimo localhost chýba
+    // EN: not crypto.randomUUID: it is missing on http pages other than localhost
     this.id = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
     this.active = true;
     this.error = "";
     this.retryAt = 0;
-    // a timer, not animation frames: those stop in a background tab and the person would disappear with their marker
+    // SK: časovač, nie animačné snímky: tie sa na karte v pozadí zastavia a človek by zmizol aj so značkou
+    // EN: a timer, not animation frames: those stop in a background tab and the person would disappear with their marker
     this.timer = setInterval(() => void this.send(), INTERVAL_MS);
     void this.send();
     this.onChange();
@@ -53,7 +63,8 @@ export class SharedSession {
   leave() {
     if (!this.active) return;
     this.stop("");
-    // sendBeacon also works while the page is closing; a string body needs no CORS preflight
+    // SK: sendBeacon funguje aj pri zatváraní stránky; textové telo nepotrebuje CORS preflight
+    // EN: sendBeacon also works while the page is closing; a string body needs no CORS preflight
     navigator.sendBeacon?.(this.url, JSON.stringify({ token: this.token, id: this.id, leave: true }));
   }
 
@@ -74,7 +85,8 @@ export class SharedSession {
       const body = JSON.stringify({ token: this.token, id, seq, name: this.name, ...this.state() });
       const res = await fetch(this.url, { method: "POST", body, cache: "no-store" });
       const text = await res.text();
-      if (!this.active || id !== this.id) return; // left or joined elsewhere meanwhile
+      // medzitým odišiel alebo sa pripojil inam / left or joined elsewhere meanwhile
+      if (!this.active || id !== this.id) return;
       const fatal: Record<number, string> = { 403: "неверный токен", 404: "сервер без совместного просмотра", 409: "нет свободных мест" };
       if (fatal[res.status]) return this.stop(fatal[res.status]);
       if (!res.ok) throw new Error(`${res.status} ${text.slice(0, 60)}`);
@@ -109,7 +121,8 @@ export class SharedSession {
     if (changed) this.onChange();
   }
 
-  /** Moves the shown cameras towards the last received ones: ten updates per second look continuous. */
+  /** SK: Posúva zobrazené kamery k naposledy prijatým: desať aktualizácií za sekundu vyzerá plynulo.
+   *  EN: Moves the shown cameras towards the last received ones: ten updates per second look continuous. */
   smooth(dtMs: number) {
     const k = 1 - Math.exp(-dtMs / SMOOTH_MS);
     for (const p of this.people.values()) {

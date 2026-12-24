@@ -1,4 +1,4 @@
-"""Súhrn opakovaných behov s rôznym seedom (séria C: expC = seed 0, expS1, expS2).
+"""SK: Súhrn opakovaných behov s rôznym seedom (séria C: expC = seed 0, expS1, expS2).
 
 Číta metrics.json zo všetkých behov (bez GPU, bez LPIPS) a pre každé N vypíše
 priemer ± smerodajnú odchýlku cez seedy pre priemerné PSNR, medián PSNR, SSIM
@@ -8,6 +8,15 @@ Použitie:
     python gpu/eval_seeds.py <input_root> <out_dir> [vzor=seed:prefix,...]
     predvolené behy: expC_n*_30k (seed 0), expS1_n*_30k (seed 1), expS2_n*_30k (seed 2)
 Výstup: seeds_summary.csv, seeds_per_view.csv, seeds_summary.md
+
+EN: Summary of repeated runs with different seeds (series C: expC = seed 0, expS1, expS2).
+
+Reads metrics.json of all runs (no GPU, no LPIPS) and for each N prints the mean ± standard deviation
+over the seeds for mean PSNR, median PSNR, SSIM and the number of views below 15 dB;
+for each test view the PSNR range over the seeds.
+
+Default runs: expC_n*_30k (seed 0), expS1_n*_30k (seed 1), expS2_n*_30k (seed 2)
+Output: seeds_summary.csv, seeds_per_view.csv, seeds_summary.md
 """
 import csv
 import glob
@@ -23,7 +32,10 @@ LOW_DB = 15.0
 
 
 def find_runs(input_root, prefixes):
-    """{n: {seed: metrics}}; pri duplicitách (rovnaký beh vo viacerých vstupoch) vyhráva prvý nájdený."""
+    """SK: {n: {seed: metrics}}; pri duplicitách (rovnaký beh vo viacerých vstupoch) vyhráva prvý nájdený.
+
+    EN: {n: {seed: metrics}}; for duplicates (the same run in several inputs) the first one found wins.
+    """
     runs = {}
     for seed, prefix in prefixes.items():
         for path in sorted(glob.glob(f"{input_root}/**/{prefix}_n*_30k/metrics.json", recursive=True)):
@@ -34,7 +46,10 @@ def find_runs(input_root, prefixes):
 
 
 def check_consistent(by_seed):
-    """Behy s rôznym seedom musia mať rovnaké trénovacie aj testovacie snímky, inak porovnanie nedáva zmysel."""
+    """SK: Behy s rôznym seedom musia mať rovnaké trénovacie aj testovacie snímky, inak porovnanie nedáva zmysel.
+
+    EN: Runs with different seeds must have the same training and test images, otherwise the comparison makes no sense.
+    """
     ref = next(iter(by_seed.values()))
     for seed, m in by_seed.items():
         assert m["train_images"] == ref["train_images"], f"seed {seed}: iné trénovacie snímky"

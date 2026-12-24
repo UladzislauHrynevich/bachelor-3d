@@ -1,4 +1,5 @@
-// Self-check for ply.ts: build a tiny PLY in memory, crop it, parse the result back.
+// SK: Samokontrola ply.ts: v pamäti vytvorí malý PLY, oreže ho a výsledok znova načíta.
+// EN: Self-check for ply.ts: build a tiny PLY in memory, crop it, parse the result back.
 import assert from "node:assert/strict";
 import { parsePly, filterPly, bounds } from "./ply.ts";
 
@@ -12,7 +13,7 @@ function makePly(pts: [number, number, number, number][]): ArrayBuffer {
   return out.buffer;
 }
 
-// opacity logits: 2 -> 0.88, -2 -> 0.12
+// logity nepriehľadnosti: 2 -> 0,88, -2 -> 0,12 / opacity logits: 2 -> 0.88, -2 -> 0.12
 const ply = parsePly(makePly([[0, 0, 0, 2], [5, 5, 5, 2], [1, 1, 1, -2]]));
 assert.equal(ply.count, 3);
 assert.deepEqual(bounds(ply), { min: [0, 0, 0], max: [5, 5, 5] });

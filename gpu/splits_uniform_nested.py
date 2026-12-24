@@ -1,4 +1,4 @@
-"""Séria C: trénovacie podmnožiny, ktoré sú zároveň vnorené aj rovnomerné.
+"""SK: Séria C: trénovacie podmnožiny, ktoré sú zároveň vnorené aj rovnomerné.
 
 Test: rovnaký ako v gpu/splits.py (každá 8. snímka podľa mena).
 Najmenšia podmnožina = rovnomerný výber np.linspace (zhodný so sériou A, napr. expA_n50).
@@ -8,6 +8,14 @@ pri zhode sa vyberie medzera najďalej od snímok pridaných v tom istom kroku.
 
 Použitie:
     python gpu/splits_uniform_nested.py <splits.json zo splits.py> <out.json> 50 75 100
+
+EN: Series C: training subsets that are both nested and uniform.
+
+Test: the same as in gpu/splits.py (every 8th image by name).
+The smallest subset = uniform choice with np.linspace (same as series A, e.g. expA_n50).
+Each larger subset is made from the smaller one by filling the largest gaps:
+an image is repeatedly inserted in the middle of the longest gap (in path order);
+in a tie, the gap farthest from the images added in the same step is chosen.
 """
 import json
 import sys
@@ -20,8 +28,12 @@ def linspace_pick(n_total, n):
 
 
 def grow(selected, n_total, target):
-    """Pridáva snímky do najdlhších medzier; pri zhode medzier vyberá tú, ktorá je
-    najďalej od snímok pridaných v tomto kroku (aby sa dopĺňalo rovnomerne po celej trajektórii)."""
+    """SK: Pridáva snímky do najdlhších medzier; pri zhode medzier vyberá tú, ktorá je
+    najďalej od snímok pridaných v tomto kroku (aby sa dopĺňalo rovnomerne po celej trajektórii).
+
+    EN: Adds images to the longest gaps; if gaps are equal, picks the one farthest from the images
+    added in this step (so that the whole path is filled evenly).
+    """
     sel = sorted(selected)
     added = []
     while len(sel) < target:

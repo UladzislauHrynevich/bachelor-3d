@@ -90,8 +90,10 @@ def download_project_input(
             detail="Project input directory not found"
         )
 
-    # vlastný dočasný priečinok pre každú požiadavku: súbežné stiahnutia si archív neprepíšu,
+    # SK: vlastný dočasný priečinok pre každú požiadavku: súbežné stiahnutia si archív neprepíšu,
     # a po odoslaní sa zmaže (predtým zostával v /tmp natrvalo)
+    # EN: own temporary folder for each request: simultaneous downloads do not overwrite each other's archive, and it is
+    # deleted after sending (before, it stayed in /tmp for good)
     tmp_directory = Path(tempfile.mkdtemp(prefix=f"{project_id}_input_"))
     background_tasks.add_task(shutil.rmtree, tmp_directory, ignore_errors=True)
 
