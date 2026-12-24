@@ -16,12 +16,12 @@ def test_upload_result(tmp_path, monkeypatch):
         "filename": "result.zip",
     }
 
-    def fake_post(url, files, timeout, headers=None):
+    def fake_post(url, params, files, timeout, headers=None):
         assert url.endswith(
-            "/processing-jobs/test-job/result"
+            "/processing-jobs/test-job/result/parts"
         )
-        assert files["archive"][0] == "result.zip"
-        assert files["archive"][1].read() == b"test archive content"
+        assert params == {"index": 0, "total": 1}
+        assert files["part"][1] == b"test archive content"
         return response
 
     monkeypatch.setattr(
