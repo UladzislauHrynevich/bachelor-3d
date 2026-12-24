@@ -406,8 +406,24 @@ Video upload (implemented, `backend/routers/videos.py`,
 ```text
 POST /projects/{project_id}/video
   video        video file, at most 2 GB
-  frame_count  number of frames to extract: 10–2000, default 300
+  frame_count  number of frames to extract: 10–2000; without it the
+               recommended number is used
+
+GET /videos/recommended-frame-count?duration_s=<seconds>
 ```
+
+Recommended number (`recommend_frame_count`): one frame per second, at least
+130 and at most 300. A video shorter than 130 s is sampled more densely, but at
+most 3 frames per second. This is a rule of thumb, not a computed optimum:
+
+- one frame per second is how both room videos were processed;
+- 130 frames leave about 100 for training (87 % of the room frames were placed
+  by COLMAP, every 8th of them is a test view). On South Building no significant
+  loss was found between 112 and 100 images, 50 were significantly worse. In the
+  room 100 frames already lost quality, so the lower limit is only a minimum;
+- more than 300 frames were not tested, and the time of exhaustive matching
+  grows with the square of the number of frames;
+- 3 frames per second is an estimate, not a measurement.
 
 Frames are extracted by the backend in a FastAPI background task (not
 inside the HTTP request and not on the GPU worker). Evenly spaced frames

@@ -140,6 +140,7 @@ def test_extracts_exact_frame_count(api, test_video):
     assert metadata["fps"] == pytest.approx(30)
     assert metadata["duration_s"] == pytest.approx(4, abs=0.1)
     assert metadata["requested_frame_count"] == 10
+    assert metadata["frame_count_source"] == "user"
     assert metadata["extracted_frame_count"] == 10
     assert metadata["original_filename"] == "clip.mp4"
     assert metadata["size_bytes"] == test_video.stat().st_size
@@ -183,15 +184,41 @@ def test_frame_count_above_total_extracts_all(api, test_video):
     assert [f["frame_index"] for f in frames] == list(range(TOTAL_FRAMES))
 
 
-def test_default_frame_count(api, test_video):
+@pytest.mark.parametrize("duration,count,basis", [
+    (268, 268, "standard"),     # first room video, 4:28
+    (300, 300, "standard"),
+    (130, 130, "standard"),
+    (129, 130, "raised"),
+    (60, 130, "raised"),
+    (30, 90, "too_short"),
+    (1, 10, "too_short"),       # never below the smallest allowed number
+    (3600, 300, "capped"),
+    (None, 300, "unknown_duration"),
+])
+def test_recommended_frame_count(duration, count, basis):
+    r = video_service.recommend_frame_count(duration)
+    assert (r["frame_count"], r["basis"]) == (count, basis)
+
+
+def test_recommendation_is_available_before_upload(api):
+    client, _, _ = api
+    r = client.get("/videos/recommended-frame-count", params={"duration_s": 600})
+    assert r.json() == {"frame_count": 300, "basis": "capped", "seconds_per_frame": 2.0}
+    for bad in ("0", "-5", "nan", "inf", "abc"):
+        assert client.get("/videos/recommended-frame-count", params={"duration_s": bad}).status_code == 422
+
+
+def test_recommended_count_is_used_without_frame_count(api, test_video):
     client, engine, tmp_path = api
     project_id = create_project(engine, tmp_path)
 
     video_id = upload(client, project_id, test_video).json()["video_id"]
 
     metadata = client.get(f"/projects/{project_id}/videos/{video_id}").json()
-    assert metadata["requested_frame_count"] == video_service.DEFAULT_FRAME_COUNT
-    assert metadata["extracted_frame_count"] == TOTAL_FRAMES
+    assert metadata["requested_frame_count"] == 12  # 4 s, 3 frames per second
+    assert metadata["extracted_frame_count"] == 12
+    assert metadata["frame_count_source"] == "recommended"
+    assert metadata["recommendation"]["basis"] == "too_short"
 
 
 def test_not_a_video_returns_400(api, tmp_path):

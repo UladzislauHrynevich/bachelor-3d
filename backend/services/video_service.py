@@ -27,10 +27,21 @@ from backend.database.models import ProjectImage
 from backend.project_manager import get_project_directory
 
 
-DEFAULT_FRAME_COUNT = 300
 MIN_FRAME_COUNT = 10
 MAX_FRAME_COUNT = 2000
 MAX_VIDEO_SIZE = 2 * 1024 ** 3  # 2 GB
+
+# Recommended number of frames: a rule of thumb, not a computed optimum.
+# One frame per second is how both room videos were processed. On South Building
+# no significant loss was found down to 100 training images, 50 were worse.
+# About 130 extracted frames leave 100 for training: COLMAP placed 87 % of the
+# room frames and every 8th of them is a test view. Above 300 frames nothing was
+# measured and the time of exhaustive matching grows with the square.
+RECOMMENDED_FRAMES_PER_SECOND = 1
+RECOMMENDED_MIN = 130
+RECOMMENDED_MAX = 300
+# denser sampling of a short video gives nearly identical neighbours (estimate)
+MAX_FRAMES_PER_SECOND = 3
 
 CHUNK_SIZE = 1024 * 1024  # 1 MB
 
@@ -105,6 +116,31 @@ def update_video_metadata(project_id, video_id, **fields) -> dict:
         get_video_directory(project_id, video_id) / "video.json", metadata
     )
     return metadata
+
+
+# ---------------------------------------------------------------- recommendation
+
+def recommend_frame_count(duration_s: float | None) -> dict:
+    """Recommended number of frames for a video of the given length.
+
+    basis says which part of the rule decided:
+    standard (one frame per second), raised (short video, sampled more densely),
+    too_short (even so fewer than RECOMMENDED_MIN), capped (long video),
+    unknown_duration (RECOMMENDED_MAX is used)."""
+    if not duration_s or duration_s <= 0:
+        return {"frame_count": RECOMMENDED_MAX, "basis": "unknown_duration",
+                "seconds_per_frame": None}
+
+    count = int(duration_s * RECOMMENDED_FRAMES_PER_SECOND + 0.5)
+    basis = "standard"
+    if count > RECOMMENDED_MAX:
+        count, basis = RECOMMENDED_MAX, "capped"
+    elif count < RECOMMENDED_MIN:
+        densest = max(MIN_FRAME_COUNT, int(duration_s * MAX_FRAMES_PER_SECOND))
+        count = min(RECOMMENDED_MIN, densest)
+        basis = "raised" if count == RECOMMENDED_MIN else "too_short"
+    return {"frame_count": count, "basis": basis,
+            "seconds_per_frame": round(duration_s / count, 2)}
 
 
 # ---------------------------------------------------------------- upload
@@ -209,9 +245,10 @@ def probe_video(path: Path) -> dict:
 
 
 def register_video(project_id, video_id, upload_file,
-                   requested_frame_count: int) -> dict:
+                   requested_frame_count: int | None = None) -> dict:
     """Save the uploaded video, probe it and write video.json (status
-    'uploaded'). On any error the video directory is removed."""
+    'uploaded'). Without requested_frame_count the recommended number is used.
+    On any error the video directory is removed."""
     video_directory = get_video_directory(project_id, video_id)
     original_filename = upload_file.filename or ""
     suffix = Path(original_filename).suffix.lower()
@@ -222,6 +259,7 @@ def register_video(project_id, video_id, upload_file,
     try:
         size_bytes = save_upload_stream(upload_file.file, source_path)
         probe = probe_video(source_path)
+        recommendation = recommend_frame_count(probe["duration_s"])
 
         metadata = {
             "video_id": str(video_id),
@@ -230,7 +268,13 @@ def register_video(project_id, video_id, upload_file,
             "source_file": source_path.name,
             "size_bytes": size_bytes,
             **probe,
-            "requested_frame_count": requested_frame_count,
+            "requested_frame_count": (
+                requested_frame_count or recommendation["frame_count"]
+            ),
+            "frame_count_source": (
+                "user" if requested_frame_count else "recommended"
+            ),
+            "recommendation": recommendation,
             "extracted_frame_count": 0,
             "status": "uploaded",
             "error": None,
