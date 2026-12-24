@@ -435,6 +435,7 @@ POST /processing-jobs/{job_id}/complete                     [W]
 POST /processing-jobs/{job_id}/fail                         [W]
 POST /processing-jobs/{job_id}/retry
 POST /processing-jobs/{job_id}/result                       [W]
+POST /processing-jobs/{job_id}/result/parts                 [W]
 GET  /processing-jobs/{job_id}
 GET  /processing-jobs/{job_id}/result
 GET  /processing-jobs/{job_id}/scene.ply
@@ -490,7 +491,7 @@ details in `docs/viewer.md`.
 
 ## 13. Experimental Design
 
-Scene: South Building (128 images). Every 8th image (sorted by name) is a
+Main scene: South Building (128 images). Every 8th image (sorted by name) is a
 fixed test view (16 views), the remaining 112 are the training pool.
 Camera poses of all series come from one full COLMAP reconstruction
 (`colmap_reference_20261203-1427`, pycolmap 4.2.1), so only the effect of
@@ -503,10 +504,40 @@ downscale 4, undistorted PINHOLE images.
 | B | 101 / 79 / 57 / 35 | nested subsets 0.9 / 0.7 / 0.5 / 0.3 (`gpu/splits/south-building.json`, `run_expB.sh`) | done |
 | C | 112 / 100 / 75 / 50 | nested uniform subsets (`gpu/splits/south-building-uniform.json`, `run_expC.sh`); 112 = full pool, shared with A | done |
 | C seeds | 100 / 75 / 50 | repeats of C with seed 0 / 1 / 2 (`run_expSeeds.sh`, summary `eval_seeds.py`); 112 has only seed 0 | done |
-| D | 50 | densification settings of `DefaultStrategy` (env `STRATEGY`); runs made on Kaggle, the run script is not in the repository yet | done |
-| E | 112 / 100 / 75 / 50 | as C with working opacity reset (`OPACITY_RESET=1`), two GPUs in parallel (`run_expE.sh`) | seed 0 done; seeds 1 / 2 planned |
+| D | 50 | densification settings of `DefaultStrategy` (env `STRATEGY`); G `grow_grad2d` 0.0004, R `refine_stop_iter` 7500, GR both; seeds 0 / 1 / 2 (`run_expD.sh`) | done |
+| E | 112 / 100 / 75 / 50 | as C with working opacity reset (`OPACITY_RESET=1`), two GPUs in parallel (`run_expE.sh`), seeds 0 / 1 / 2 | done |
+| F | 50 | how the images are chosen: grouped / random (uniform = E), `splits_expF.py`, `run_expFG.sh`; seeds 0 / 1 / 2 | done |
+| G | 50 | compensation with opacity reset: `grow_grad2d` 0.0004; 15 000 steps (`run_expFG.sh`); seeds 0 / 1 / 2 | done |
+| L | models of A, E, G | speed of the rendering server, no training (`bench_render.py`, `docs/expL.md`) | done |
+| Z | 112 / 100 / 75 | `grow_grad2d` 0.0004 at every N, compared with E | planned |
 
-Series A–D ran without opacity reset (see section 15).
+Series A–D ran without opacity reset (see section 15). PSNR of every test
+view for A–G is in `docs/data/psnr_per_view.csv`.
+
+Second scene: own video of a room, 300 frames. Every 8th registered frame
+is a test view. All runs: Kaggle T4 x2, 30 000 steps, downscale 2, opacity
+reset on. The series ran in Kaggle notebooks; the scripts below are
+rewritten from them, tested without a GPU, and not yet run on one.
+
+| Script | Purpose |
+|--------|---------|
+| `gpu/room_masks.py` | masks of the two screens for COLMAP |
+| `gpu/room_poses.py` | camera poses with and without masks, check of the table and shelf angles |
+| `gpu/run_room.py` | training runs of series V, W, X and Y on two GPUs |
+| `gpu/room_level.py` | rotates a trained model so that the room is upright (used by `run_room.py` for X and Y) |
+
+| Series | Training images | What changes | Status |
+|--------|-----------------|--------------|--------|
+| V | 230 / 150 / 100 / 50 | number of frames; `grow_grad2d` 0.0004 at 230 | done, superseded by X and Y (distorted poses) |
+| W | 150 / 100 / 50 | `grow_grad2d` 0.0004 at fewer frames | done, superseded by Y (distorted poses) |
+| X | 228 | corrected poses; default settings and `grow_grad2d` 0.0004; seed 0 | done |
+| Y | 228 / 150 / 100 / 50 | V and W repeated on the corrected poses, 14 runs; with X, seeds 0 / 1 for every configuration | running (started 24 December 2026) |
+
+Two screens showing the same picture made COLMAP tilt the table by about
+21° against the shelf. The reprojection error did not reveal it (0.905 px
+before, 0.910 px after). Masking the screens reduced the angle to about 3°
+(261 registered frames, 33 test views). Results of V and W must not be used
+as final.
 
 Candidate settings (gsplat `simple_trainer`, to be verified against the
 installed version):
@@ -627,15 +658,21 @@ Analysis → Conclusions
 [x] 3DGS training and evaluation (PSNR, SSIM, LPIPS, time, peak VRAM)
 [x] Fixed test views and training subsets (uniform, nested)
 [x] Rendering server (gsplat, JPEG frames over HTTP), covered by tests;
-    not yet run on a real GPU
-[x] Viewer: browser rendering and server mode, latency recording
-[x] Experiment series A, B, C, C seeds, D
-[~] Series E (working opacity reset): seed 0 done, seeds 1 / 2 planned
+    run on Kaggle T4 (speed without network: docs/expL.md)
+[x] Viewer: browser rendering and server mode, latency recording, horizon
+    levelling, benchmark along the filming route
+[x] Large result archives are uploaded in parts (Colab worker notebook)
+[x] Experiment series A–G on South Building (50 models; PSNR per view in
+    docs/data/psnr_per_view.csv)
+[x] Second scene (own room video): corrected camera poses, series X
+[~] Series Y: fewer frames on the corrected poses of the room
 
 [ ] Experiment and Metric tables (results are in metrics.json files)
-[ ] Worker 3dgs pipeline run end-to-end on a real GPU
-[ ] Rendering server run on a real GPU, latency measurement
-[ ] Second scene
+[ ] Worker with the 3dgs pipeline run on a GPU as a full job (claim →
+    result). Its COLMAP and training steps already ran on a Colab T4,
+    called directly from a notebook
+[ ] Rendering server over the internet together with the viewer: latency
+[ ] Series Z: `grow_grad2d` 0.0004 at N = 112 / 100 / 75 on South Building
 [ ] User testing
 [ ] Analysis and thesis text
 ```
@@ -649,9 +686,10 @@ Phase 2  gsplat GPU test → first trained 3DGS model       (done)
 Phase 3  Video upload, frame extraction, subsets          (done)
 Phase 4  Evaluation pipeline and metrics                  (done)
 Phase 5  Baseline and degradation curve (series A–C)      (done)
-Phase 6  Settings at reduced image count (D, E)           (in progress)
-Phase 7  Rendering server + client viewer                 (implemented; GPU run,
-                                                           latency and user testing open)
+Phase 6  Settings at reduced image count (D, G, X–Z)      (in progress)
+Phase 7  Rendering server + client viewer                 (implemented; server speed
+                                                           measured; latency over the
+                                                           internet and user testing open)
 Phase 8  Analysis and thesis text
 ```
 
@@ -659,6 +697,5 @@ Phase 8  Analysis and thesis text
 ## 21. Open Questions
 
 1. Tolerance for "the same result": seed variance or a fixed threshold?
-2. Which second scene, if any, and with which N?
-3. What exactly does the thesis assignment require regarding
+2. What exactly does the thesis assignment require regarding
    "AI model training for fast inference"?

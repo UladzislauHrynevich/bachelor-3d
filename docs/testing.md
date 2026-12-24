@@ -12,7 +12,7 @@
 
 `pytest.ini` ограничивает сбор папкой `tests/` (иначе pytest пытается импортировать `gpu/smoke_test.py`, которому нужен torch).
 
-Последний прогон: **89 passed** (2026-12-22; новые: `test_image_storage.py` — имя файла с исходным именем фото, тест `frames.json` в `test_video_upload.py`). Ранее: **86 passed** (2026-12-16; новые: `test_review_fixes.py` — исправления из ревью, `test_eval_seeds.py`, `test_worker_pipeline.py`, плюс тесты `scene.ply`/CORS и скачивания сцены). Ранее: **64 passed** (2026-12-15, чистый venv из `requirements.txt`, без `.env`; Python 3.13, fastapi 0.168.1, sqlalchemy 2.0.59). Ранее: **64 passed** (2026-12-04, после добавления `test_render_server.py`). Ранее: **52 passed** (2026-11-25, после `test_splits.py`). Ранее: **47 passed** (2026-11-25, Python 3.14, fastapi 0.141.1, sqlalchemy 2.0.54, pytest 9.1.1, Arch Linux).
+Последний прогон: **104 passed** (2026-12-24, новый `test_room.py` — скрипты комнаты, серии V–Y). Ранее: **98 passed** (2026-12-24, вместе `test_result_parts.py` — загрузка архива частями, `test_splits_expf.py` — наборы серии F, `test_bench_render.py` — замер рендера). Ранее: **89 passed** (2026-12-22; новые: `test_image_storage.py` — имя файла с исходным именем фото, тест `frames.json` в `test_video_upload.py`). Ранее: **86 passed** (2026-12-16; новые: `test_review_fixes.py` — исправления из ревью, `test_eval_seeds.py`, `test_worker_pipeline.py`, плюс тесты `scene.ply`/CORS и скачивания сцены). Ранее: **64 passed** (2026-12-15, чистый venv из `requirements.txt`, без `.env`; Python 3.13, fastapi 0.168.1, sqlalchemy 2.0.59). Ранее: **64 passed** (2026-12-04, после добавления `test_render_server.py`). Ранее: **52 passed** (2026-11-25, после `test_splits.py`). Ранее: **47 passed** (2026-11-25, Python 3.14, fastapi 0.141.1, sqlalchemy 2.0.54, pytest 9.1.1, Arch Linux).
 
 ## Как устроено тестовое окружение
 
@@ -72,6 +72,14 @@
 - Параметры запроса: значения по умолчанию; отказ на отсутствующий параметр, NaN, pitch > 90, ширину > 1920, не-число.
 - HTTP-обработчик с подставным рендерером: /health → 200, без токена или с неверным → 403, плохие параметры → 400, неизвестный путь → 404, JPEG + CORS + заголовки времени.
 
+### `tests/test_room.py` — скрипты своей комнаты, серии V–Y (`gpu/run_room.py`, `gpu/room_*.py`)
+Нужны `numpy` и `opencv-python-headless`; без numpy пропускается весь файл, без OpenCV только проверка масок.
+- Список запусков каждой серии: X и Y вместе дают seed 0 и 1 для каждого N и настройки.
+- С подставным скриптом обучения: параметры и переменные окружения доходят до обучения, строка `ROW|` печатается для каждого запуска, лимит времени останавливает новые запуски.
+- Вертикаль наклонённой синтетической комнаты находится с точностью 1°.
+- Поворот модели не меняет цвет гауссиан (SH) и согласован с их ориентацией.
+- Маска находит синий экран и не закрывает остальное.
+
 ## Что НЕ покрыто тестами (известные пробелы)
 
 | Часть | Почему важно |
@@ -84,4 +92,5 @@
 | Миграции Alembic, работа с настоящей PostgreSQL | тесты используют SQLite и `create_all` |
 | `frontend/index.html` (JS) | только проверка, что страница отдаётся |
 | `gpu/render_server.py`: `load_gaussians`, `Renderer.render`, туннель | нужны CUDA, torch, gsplat — проверяется только прогоном на Kaggle |
-| `viewer/` (TypeScript) | свои тесты: `cd viewer && npm test` (`ply.ts`, `metrics.ts`) |
+| `gpu/room_poses.py`: признаки и сопоставление с масками, обучение в `gpu/run_room.py` | нужны снимки и GPU; построение карты проверено вручную на синтетических данных pycolmap |
+| `viewer/` (TypeScript) | свои тесты: `cd viewer && npm test` (`ply.ts`, `metrics.ts`, `remote.ts`, `route.ts`, `tilt.ts`) |

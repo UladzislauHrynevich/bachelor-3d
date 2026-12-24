@@ -37,7 +37,10 @@
       <label>z <input type="number" id="pose-z" step="0.1" /></label>
       <label>yaw° <input type="number" id="pose-yaw" step="1" /></label>
       <label>pitch° <input type="number" id="pose-pitch" step="1" /></label>
+      <label>скорость, ед./с <input type="number" id="speed" min="0" step="any" /></label>
       <small>WASD — движение, Q/E — вниз/вверх, Shift — быстрее, +/− — скорость, мышь с зажатой кнопкой — поворот</small>
+      <button id="tilt-reset" class="secondary">Сбросить наклон</button>
+      <small>Z / C — выровнять горизонт (Shift — быстрее). Выровняй один вид, повернись на 90° и выровняй ещё раз. Наклон запоминается для файла; только режим «клиент».</small>
     </fieldset>
     <fieldset>
       <legend>Рендер</legend>
@@ -54,7 +57,9 @@
       <button id="csv" class="secondary" disabled>Скачать CSV</button>
       <label>облёт, с <input type="number" id="orbit-sec" min="2" step="1" value="20" /></label>
       <button id="orbit" class="secondary">Облёт</button>
-      <small>Облёт — один круг вокруг сцены по одной и той же траектории с записью замеров: так клиент и сервер сравниваются на одинаковом движении.</small>
+      <label>сдвиг <input type="number" id="route-shift" step="0.5" value="0" /></label>
+      <button id="route">Маршрут съёмки</button>
+      <small>Облёт — один круг вокруг сцены по одной и той же траектории с записью замеров: так клиент и сервер сравниваются на одинаковом движении. Маршрут съёмки — камера идёт там, где шёл телефон, тоже с записью замеров. Сдвиг уводит камеру с маршрута на новые ракурсы: + внутрь круга, − наружу, в единицах сцены.</small>
     </fieldset>
     <fieldset id="edit" disabled>
       <legend>Обрезка (только .ply)</legend>
