@@ -408,6 +408,7 @@ POST /projects/{project_id}/video
   video        video file, at most 2 GB
   frame_count  number of frames to extract: 10–2000; without it the
                recommended number is used
+  frame_selection  uniform (default) or sharp
 
 GET /videos/recommended-frame-count?duration_s=<seconds>
 ```
@@ -428,8 +429,13 @@ most 3 frames per second. This is a rule of thumb, not a computed optimum:
   grows with the square of the number of frames;
 - 3 frames per second is an estimate, not a measurement.
 
+`sharp` (`backend/services/frame_selection.py`) keeps the even spacing: in
+the middle half of each segment it takes the sharpest frame, then drops
+frames that hardly differ from the previous kept one. Its effect on the
+reconstruction has not been measured yet, so `uniform` stays the default.
+
 Frames are extracted by the backend in a FastAPI background task (not
-inside the HTTP request and not on the GPU worker). Evenly spaced frames
+inside the HTTP request and not on the GPU worker). The selected frames
 are written to `<project>/input` and registered as images; `frames.json`
 is written before the database commit, so a failed write leaves no image
 rows.
@@ -457,6 +463,7 @@ POST /processing-jobs/{job_id}/result                       [W]
 POST /processing-jobs/{job_id}/result/parts                 [W]
 GET  /processing-jobs/{job_id}
 GET  /processing-jobs/{job_id}/result
+GET  /processing-jobs/{job_id}/report       places not registered by COLMAP, quality, cost
 GET  /processing-jobs/{job_id}/scene.ply
 ```
 
@@ -550,7 +557,15 @@ rewritten from them, tested without a GPU, and not yet run on one.
 | V | 230 / 150 / 100 / 50 | number of frames; `grow_grad2d` 0.0004 at 230 | done, superseded by X and Y (distorted poses) |
 | W | 150 / 100 / 50 | `grow_grad2d` 0.0004 at fewer frames | done, superseded by Y (distorted poses) |
 | X | 228 | corrected poses; default settings and `grow_grad2d` 0.0004; seed 0 | done |
+| T | 200 / 50 | tuning on validation views, seed 0: `grow4` (control), `grow4reg`, `absgrad`, `mcmc` | planned |
+| U | 228 / 150 / 100 / 50 | winner of T on the test views, seeds 0 / 1, compared with X and Y | planned |
+| S | South Building 112 / 50 | winner of T, seeds 0 / 1 / 2, compared with E | planned |
 | Y | 228 / 150 / 100 / 50 | V and W repeated on the corrected poses, 14 runs; with X, seeds 0 / 1 for every configuration | running (started 24 December 2026) |
+
+Series T, U and S (`gpu/run_room.py`, settings in `CANDIDATES`): new settings
+are chosen on validation views (`EVAL_SET=val`: images 4, 12, 20, …, halfway
+between the test views and excluded from training). The test views are used
+only once, for the winner, so they do not influence the choice.
 
 Two screens showing the same picture made COLMAP tilt the table by about
 21° against the shelf. The reprojection error did not reveal it (0.905 px
@@ -592,6 +607,7 @@ Rules for methodological correctness:
 | Category        | Metric                                      |
 |-----------------|---------------------------------------------|
 | Visual quality  | PSNR, SSIM, LPIPS, visual inspection        |
+| Geometry        | `fog_share`, `hole_share`, `depth_error`: rendered depth against COLMAP points in the evaluated views (`gpu/geometry.py`) |
 | Training cost   | training time, peak GPU memory              |
 | Pose estimation | registered cameras, reprojection error      |
 | Representation  | number of Gaussians, model size             |

@@ -83,7 +83,20 @@
 - Поворот модели не меняет цвет гауссиан (SH) и согласован с их ориентацией.
 - Маска находит синий экран и не закрывает остальное.
 
-## Что НЕ покрыто тестами (известные пробелы)
+### `tests/test_frame_selection.py`: choosing sharp video frames (`backend/services/frame_selection.py`)
+- In a video where only every tenth frame is sharp, the sharp ones are chosen; a static part keeps a single frame.
+- Through the API: files on disk match the frame numbers in `frames.json`; an unknown mode → 422.
+- A chosen frame is at most a quarter of a step from the uniform position; noise on a white wall does not count as a duplicate.
+
+### `tests/test_report.py`: reconstruction report (`GET /processing-jobs/{id}/report`)
+- Unregistered frames are grouped into video segments with times; the test worker's archive does not break the report.
+
+### `tests/test_geometry.py`, `tests/test_train_options.py`, `tests/test_colmap_options.py`: the `gpu/` scripts
+- Fog, holes and correct depth are told apart on simple depth maps.
+- The whole `train_3dgs.py` on a CPU with the real gsplat strategies and a simplified renderer: MCMC, absgrad, reset, validation views. Needs torch, gsplat and pycolmap, otherwise skipped. This does not check quality.
+- The whole `colmap_reference.py` on a synthetic scene (needs pycolmap and OpenCV).
+
+## What the tests do NOT cover (known gaps)
 
 | Часть | Почему важно |
 |---|---|

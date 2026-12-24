@@ -79,12 +79,16 @@ BACKEND_URL=<адрес> WORKER_TOKEN=<строка> WORKER_PIPELINE=3dgs python
 | `WORKER_TOKEN` | бэкенд и воркер | если задана, `claim`, `result`, `complete`, `fail` и `GET /projects/{id}/input` требуют `Authorization: Bearer <токен>`; без неё всё открыто (локально, тесты) |
 | `JOB_STALE_HOURS` | бэкенд | задача в `processing` дольше этого (по умолчанию 12 ч — лимит сессии Kaggle) при следующем `claim` возвращается в очередь, старый результат стирается |
 | `BACKEND_URL`, `WORKER_WORKSPACE` | воркер | адрес бэкенда, рабочая папка |
-| `WORKER_PIPELINE` | воркер | `test` (по умолчанию) — только `metadata.json`; `3dgs` — `backend/worker/pipeline.py`: `gpu/colmap_reference.py` → самая большая модель → `gpu/train_3dgs.py` |
-| `TRAIN_STEPS`, `TRAIN_DOWNSCALE` | воркер | 30000 и 4 — как в экспериментах |
+| `WORKER_PIPELINE` | worker | `test` (default): only `metadata.json`; `3dgs`: `backend/worker/pipeline.py`: `gpu/colmap_reference.py` → the largest model → `gpu/train_3dgs.py` |
+| `TRAIN_STEPS`, `TRAIN_DOWNSCALE` | worker | 30000 and `auto` (long side about 1000 px: 1080p → 2, 4K → 4) |
+| `STRATEGY` | worker | default `{"grow_grad2d": 0.0004}`, the best setting tested so far (series G and X) |
+| `DENSIFY`, `OPACITY_REG`, `SCALE_REG` | worker | densification method `default` / `mcmc` and regularizers, described in `gpu/train_3dgs.py`; not yet tested on a GPU |
+| `FEATURES` | worker | `sift` (default) or `aliked` for low-texture scenes; `aliked` is untested |
+| `LEVEL_SCENE` | worker | `1`: the finished scene is rotated upright, the rotation is stored in `scene_transform.json` |
 
 Готовый ноутбук для Colab: `gpu/colab_worker.ipynb`. Архив воркер отправляет частями по 50 МБ (`POST /processing-jobs/{id}/result/parts`): после обрыва повторяется только одна часть.
 
-`result.zip` при `3dgs`: `point_cloud.ply`, `metrics.json`, `renders/*.png`, `colmap_run.json`, `logs/colmap.log`, `logs/train.log`.
+`result.zip` for `3dgs`: `point_cloud.ply`, `metrics.json`, `renders/*.png`, `colmap_run.json`, `scene_transform.json`, `logs/colmap.log`, `logs/train.log`, `logs/level.log`.
 
 Проверено: полный путь с `WORKER_PIPELINE=test` и токеном (бэкенд на SQLite, worker через HTTP: 401 без токена, claim → input.zip → result → completed). Конвейер `3dgs` проверен тестами с подменой обоих GPU-шагов (`tests/test_worker_pipeline.py`); **на настоящем GPU ещё не запускался.**
 

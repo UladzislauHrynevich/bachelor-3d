@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from fastapi import (
@@ -36,6 +36,7 @@ def upload_video(
     frame_count: Annotated[
         int | None, Form(ge=MIN_FRAME_COUNT, le=MAX_FRAME_COUNT)
     ] = None,
+    frame_selection: Annotated[Literal["uniform", "sharp"], Form()] = "uniform",
     db: Session = Depends(get_db),
 ):
     _require_project(db, project_id)
@@ -44,7 +45,7 @@ def upload_video(
 
     try:
         metadata = video_service.register_video(
-            project_id, video_id, video, frame_count
+            project_id, video_id, video, frame_count, frame_selection
         )
     except VideoTooLargeError as error:
         raise HTTPException(status_code=413, detail=str(error))
