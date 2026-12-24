@@ -93,7 +93,7 @@
 - The whole `train_3dgs.py` on a CPU with the real gsplat strategies and a simplified renderer: MCMC, absgrad, reset, validation views. Needs torch, gsplat and pycolmap, otherwise skipped. This does not check quality.
 - The whole `colmap_reference.py` on a synthetic scene (needs pycolmap and OpenCV).
 
-## Что НЕ покрыто тестами (известные пробелы)
+## What the tests do NOT cover (known gaps)
 
 | Часть | Почему важно |
 |---|---|
