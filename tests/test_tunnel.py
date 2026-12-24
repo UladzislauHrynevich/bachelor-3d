@@ -60,6 +60,18 @@ def test_blocked_port_is_named(cloudflared, monkeypatch):
         tunnel.QuickTunnel(1, attempts=2).start()
 
 
+def test_http2_first_then_quic(cloudflared, tmp_path, monkeypatch):
+    cloudflared(f'echo "$@" >> {tmp_path}/args; exit 1', f'echo "$@" >> {tmp_path}/args; ' + GOOD)
+    fast_sleep(monkeypatch)
+    t = tunnel.QuickTunnel(1)
+    try:
+        t.start()
+    finally:
+        t.stop()
+    first, second = (tmp_path / "args").read_text().splitlines()
+    assert "--protocol http2" in first and "--protocol quic" in second
+
+
 def test_unpublished_address_is_never_announced(cloudflared, monkeypatch):
     cloudflared(GOOD)
     monkeypatch.setattr(tunnel, "_published", lambda url: False)
