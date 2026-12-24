@@ -5,7 +5,7 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "test": "tsx src/ply.test.ts && tsx src/metrics.test.ts && tsx src/remote.test.ts && tsx src/tilt.test.ts && tsx src/touch.test.ts"
+    "test": "tsx src/ply.test.ts && tsx src/metrics.test.ts && tsx src/remote.test.ts && tsx src/tilt.test.ts && tsx src/touch.test.ts && tsx src/inflight.test.ts"
   },
   "keywords": [],
   "author": "",
