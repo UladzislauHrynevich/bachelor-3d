@@ -1,6 +1,6 @@
 // Self-check for remote.ts: request URL, timing headers, benchmark orbit.
 import assert from "node:assert/strict";
-import { renderUrl, parseTimings, orbitPose } from "./remote.ts";
+import { renderUrl, parseTimings, orbitPose, RemoteView, type RemoteFrame } from "./remote.ts";
 
 const pose = { x: 1.23456789, y: 0, z: -5, yaw: 90, pitch: -10 };
 const u = new URL(renderUrl("https://abc.trycloudflare.com", "tok", pose, { w: 960.4, h: 540, fov: 60, q: 80 }));
@@ -24,5 +24,28 @@ const p20 = orbitPose(o, 20);
 assert.ok(Math.abs(p20.x - p0.x) < 1e-9 && Math.abs(p20.z - p0.z) < 1e-9);
 const up = orbitPose({ ...o, height: 4 }, 0); // above the centre → looks down 45°
 assert.ok(Math.abs(up.pitch + 45) < 1e-9);
+
+// RemoteView against a fake server: input without movement, pauses, image size
+const g = globalThis as any;
+g.fetch = async () => new Response(new Blob(["jpeg"]));
+g.createImageBitmap = async () => ({ width: 640, height: 360, close() {} });
+const rv = new RemoteView({ width: 0, height: 0, getContext: () => ({ drawImage() {} }) } as any, "http://h/", "t");
+const frames: RemoteFrame[] = [];
+rv.onFrame = (f) => frames.push(f);
+const size = { w: 640, h: 360, fov: 60, q: 80 };
+const at = async (x: number, now: number, input: number | null = null) => {
+  rv.tick({ x, y: 0, z: 0, yaw: 0, pitch: 0 }, size, now, input);
+  await new Promise((r) => setTimeout(r, 5)); // let the request finish
+};
+await at(0, 1000, 990);
+await at(1, 1016);
+await at(1, 1032, 1030); // a key that does not move the camera
+await at(1, 3000);
+await at(2, 3016, 3010); // moves again after 2 s
+await at(2, 3032); // one quiet tick is not a pause
+await at(3, 3048);
+assert.deepEqual(frames.map((f) => [f.pose.x, f.inputAt, f.poseSetAt, f.afterPause]),
+  [[0, 990, 1000, false], [1, null, 1016, false], [2, 3010, 3016, true], [3, null, 3048, false]]);
+assert.deepEqual([frames[0].width, frames[0].height], [640, 360]);
 console.log("remote.ts: ok");
 import "./route.test.ts"; // part of npm test

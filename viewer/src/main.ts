@@ -185,12 +185,12 @@ modeSel.onchange = () => setMode(modeSel.value);
 srvUrl.onchange = srvToken.onchange = srvQ.onchange = srvScale.onchange = () => setMode(modeSel.value);
 
 remote.onFrame = (f) => {
-  const dt = lastDrawn ? f.drawnAt - lastDrawn : 0;
+  const dt = lastDrawn && !f.afterPause ? f.drawnAt - lastDrawn : null; // standing still is not a slow frame
   lastDrawn = f.drawnAt;
   const rtt = f.receivedAt - f.sentAt;
   const sample = {
     t: f.drawnAt, dt, cpu: f.drawnAt - f.receivedAt, inputLatency: f.inputAt === null ? null : f.drawnAt - f.inputAt,
-    pose: f.pose, splats: 0, mode: "server" as const, // the rendered pose, not the current one
+    pose: f.pose, splats: 0, width: f.width, height: f.height, mode: "server" as const, // the rendered pose, not the current one
     remote: {
       poseLatency: f.drawnAt - f.poseSetAt, rtt, net: f.timings.server === null ? null : rtt - f.timings.server,
       server: f.timings.server, gpuRender: f.timings.render, readback: f.timings.readback, encode: f.timings.encode, bytes: f.bytes,
@@ -307,7 +307,8 @@ renderer.setAnimationLoop((now: number) => {
     // shortcut: latency is input event → render() submitted on the CPU, not → photons on screen; real motion-to-photon needs an external camera
     const inputLatency = pendingInput === null ? null : t - pendingInput;
     pendingInput = null;
-    if (recording) recorder.add({ t, dt, cpu: t - t0, inputLatency, pose: { ...pose }, splats: mesh?.packedSplats?.numSplats ?? 0, mode: "client" });
+    if (recording) recorder.add({ t, dt, cpu: t - t0, inputLatency, pose: { ...pose }, splats: mesh?.packedSplats?.numSplats ?? 0,
+      width: renderer.domElement.width, height: renderer.domElement.height, mode: "client" });
     hudFrames++; hudCpu += t - t0;
     if (inputLatency !== null) hudLatency = inputLatency;
   }
