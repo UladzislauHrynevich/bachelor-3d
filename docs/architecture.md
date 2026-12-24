@@ -516,8 +516,15 @@ view for A–G is in `docs/data/psnr_per_view.csv`.
 
 Second scene: own video of a room, 300 frames. Every 8th registered frame
 is a test view. All runs: Kaggle T4 x2, 30 000 steps, downscale 2, opacity
-reset on. The run scripts are Kaggle notebooks and are not in the
-repository yet.
+reset on. The series ran in Kaggle notebooks; the scripts below are
+rewritten from them, tested without a GPU, and not yet run on one.
+
+| Script | Purpose |
+|--------|---------|
+| `gpu/room_masks.py` | masks of the two screens for COLMAP |
+| `gpu/room_poses.py` | camera poses with and without masks, check of the table and shelf angles |
+| `gpu/run_room.py` | training runs of series V, W, X and Y on two GPUs |
+| `gpu/room_level.py` | rotates a trained model so that the room is upright (used by `run_room.py` for X and Y) |
 
 | Series | Training images | What changes | Status |
 |--------|-----------------|--------------|--------|
