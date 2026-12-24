@@ -9,9 +9,17 @@ Obsah result.zip:
     metrics.json           parametre, PSNR/SSIM po testovacích pohľadoch, časy, VRAM, verzie
     renders/*.png          dvojice „fotka | render“ testovacích pohľadov
     colmap_run.json        štatistiky rekonštrukcie COLMAP (registrované snímky, body, chyba reprojekcie)
+    scene_transform.json   otočenie scény oproti pózam COLMAP a či sa podarilo
     logs/colmap.log, logs/train.log
 
-Nastavenia (premenné prostredia): TRAIN_STEPS (predvolene 30000), TRAIN_DOWNSCALE (4).
+Nastavenia (premenné prostredia):
+    TRAIN_STEPS       predvolene 30000
+    TRAIN_DOWNSCALE   predvolene „auto“: dlhšia strana snímky okolo 1000 px (1080p -> 2, 4K -> 4)
+    STRATEGY          predvolene {"grow_grad2d": 0.0004}: na izbe +1,18 dB oproti nastaveniam gsplat a model menší
+                      2,4-krát (séria X, jeden seed), na South Building bez významného rozdielu kvality (séria G)
+    LEVEL_SCENE       predvolene 1: scéna sa otočí tak, aby zvislica smerovala nahor (COLMAP volí osi ľubovoľne).
+                      Metriky sa počítajú pred otočením; otočenie je v scene_transform.json
+FEATURES, DENSIFY, OPACITY_REG a ďalšie voľby skriptov v gpu/ sa odovzdajú bez zmeny.
 """
 import json
 import os
@@ -20,9 +28,14 @@ import sys
 import zipfile
 from pathlib import Path
 
+from PIL import Image
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 COLMAP_SCRIPT = REPO_ROOT / "gpu" / "colmap_reference.py"
 TRAIN_SCRIPT = REPO_ROOT / "gpu" / "train_3dgs.py"
+LEVEL_SCRIPT = REPO_ROOT / "gpu" / "room_level.py"
+STRATEGY = '{"grow_grad2d": 0.0004}'
+LONG_SIDE = 1000
 
 
 def run_command(command: list[str], log_path: Path, env: dict | None = None) -> None:
@@ -56,6 +69,13 @@ def run_colmap(input_directory: Path, job_directory: Path) -> Path:
     return colmap_directory
 
 
+def downscale_for(input_directory: Path) -> int:
+    """Celočíselné zmenšenie, po ktorom má dlhšia strana prvej snímky približne LONG_SIDE px."""
+    first = min(p for p in input_directory.iterdir() if p.suffix.lower() in {".jpg", ".jpeg", ".png"})
+    with Image.open(first) as image:
+        return max(1, int(max(image.size) / LONG_SIDE + 0.5))
+
+
 def run_training(sparse: Path, input_directory: Path, job_directory: Path) -> Path:
     output = job_directory / "gaussian"
     env = dict(os.environ)
@@ -63,11 +83,29 @@ def run_training(sparse: Path, input_directory: Path, job_directory: Path) -> Pa
     # spoločný priečinok by pri ďalšej úlohe na tom istom stroji použil snímky z predošlej
     env["UNDISTORT_DIR"] = str(job_directory / "undistorted")
     steps = os.getenv("TRAIN_STEPS", "30000")
-    downscale = os.getenv("TRAIN_DOWNSCALE", "4")
+    downscale = os.getenv("TRAIN_DOWNSCALE", "auto")
+    if downscale == "auto":
+        downscale = str(downscale_for(input_directory))
+    if env.get("DENSIFY", "default") == "default":  # grow_grad2d pozná len predvolená stratégia
+        env.setdefault("STRATEGY", STRATEGY)
     run_command([sys.executable, str(TRAIN_SCRIPT), str(sparse), str(input_directory), str(output),
                  steps, downscale, "1"],
                 job_directory / "logs" / "train.log", env=env)
     return output
+
+
+def level_scene(sparse: Path, output: Path, job_directory: Path) -> None:
+    """Otočí scénu do zvislej polohy. Je to len pomoc pri prezeraní, preto chyba nezruší hotový tréning."""
+    scene, levelled = output / "point_cloud.ply", output / "levelled.ply"
+    transform = output / "scene_transform.json"
+    try:
+        run_command([sys.executable, str(LEVEL_SCRIPT), str(sparse), str(scene), str(levelled), str(transform)],
+                    job_directory / "logs" / "level.log")
+        levelled.replace(scene)
+    except (subprocess.CalledProcessError, OSError) as error:
+        levelled.unlink(missing_ok=True)
+        transform.write_text(json.dumps({"levelled": False, "error": str(error)}))
+        print("Scene not levelled:", error, flush=True)
 
 
 def package_result(job_directory: Path, colmap_directory: Path, output: Path) -> Path:
@@ -79,6 +117,8 @@ def package_result(job_directory: Path, colmap_directory: Path, output: Path) ->
         archive.write(output / "metrics.json", "metrics.json")
         for render in sorted((output / "renders").glob("*.png")):
             archive.write(render, f"renders/{render.name}")
+        if (output / "scene_transform.json").is_file():
+            archive.write(output / "scene_transform.json", "scene_transform.json")
         archive.write(colmap_directory / "colmap_run.json", "colmap_run.json")
         for log in sorted((job_directory / "logs").glob("*.log")):
             archive.write(log, f"logs/{log.name}")
@@ -88,5 +128,8 @@ def package_result(job_directory: Path, colmap_directory: Path, output: Path) ->
 def run_pipeline(input_directory: Path, job_directory: Path) -> Path:
     """Celý reťazec pre jednu úlohu; vráti cestu k result.zip."""
     colmap_directory = run_colmap(input_directory, job_directory)
-    output = run_training(best_model(colmap_directory), input_directory, job_directory)
+    sparse = best_model(colmap_directory)
+    output = run_training(sparse, input_directory, job_directory)
+    if os.getenv("LEVEL_SCENE", "1") == "1" and (output / "point_cloud.ply").is_file():
+        level_scene(sparse, output, job_directory)
     return package_result(job_directory, colmap_directory, output)

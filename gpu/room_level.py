@@ -4,8 +4,9 @@ COLMAP volí osi sveta ľubovoľne, preto je scéna naklonená. Zvislica sa hľa
 na ňu kolmé, steny s ňou rovnobežné. Vyrovnaný .ply slúži len na prezeranie, metriky sa počítajú pred otočením.
 Prepis kódu z notebookov expx-room-fixed-poses a room-recolmap-masked (Kaggle, 23.12.2026).
 
-    python gpu/room_level.py sparse/0 point_cloud.ply level_model.ply
+    python gpu/room_level.py sparse/0 point_cloud.ply level_model.ply [transform.json]
 """
+import json
 import sys
 from pathlib import Path
 
@@ -119,4 +120,7 @@ def level_ply(src, dst, R):
 if __name__ == "__main__":
     up, score = scene_up(sys.argv[1])
     print("UP", up.round(4), "score", round(score, 3))
-    level_ply(sys.argv[2], sys.argv[3], between(up, np.array([0, -1., 0])))
+    R = between(up, np.array([0, -1., 0]))
+    level_ply(sys.argv[2], sys.argv[3], R)
+    if len(sys.argv) > 4:  # x_vyrovnané = R @ x_colmap
+        Path(sys.argv[4]).write_text(json.dumps({"levelled": True, "rotation": R.tolist(), "score": round(score, 3)}))
