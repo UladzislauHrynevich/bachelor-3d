@@ -4,6 +4,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 import backend.worker.pipeline as pipeline
 
@@ -28,6 +29,9 @@ def fake_run_command(calls):
             (out / "renders" / "P1.png").write_bytes(b"png")
             (out / "point_cloud.ply").write_bytes(b"ply")
             (out / "metrics.json").write_text("{}")
+        elif script == "room_level.py":
+            Path(command[4]).write_bytes(b"levelled")
+            Path(command[5]).write_text(json.dumps({"levelled": True}))
         else:
             raise AssertionError(command)
     return run
@@ -39,18 +43,56 @@ def test_pipeline_runs_colmap_then_training_and_packages_result(tmp_path, monkey
     monkeypatch.setenv("TRAIN_STEPS", "7000")
     inp = tmp_path / "input"
     inp.mkdir()
+    Image.new("RGB", (4000, 3000)).save(inp / "a.jpg")
 
     archive = pipeline.run_pipeline(inp, tmp_path / "job")
 
-    (colmap_cmd, _), (train_cmd, train_env) = calls
+    (colmap_cmd, _), (train_cmd, train_env), (level_cmd, _) = calls
     assert colmap_cmd[2:] == [str(inp), str(tmp_path / "job" / "colmap")]
     # the larger COLMAP model (1, 108 registered images) is trained, with undistortion, 7000 steps, downscale 4
     assert train_cmd[2:] == [str(tmp_path / "job" / "colmap" / "sparse" / "1"), str(inp),
                              str(tmp_path / "job" / "gaussian"), "7000", "4", "1"]
     assert train_env["UNDISTORT_DIR"] == str(tmp_path / "job" / "undistorted")  # per job, never shared
     names = set(zipfile.ZipFile(archive).namelist())
-    assert names == {"point_cloud.ply", "metrics.json", "renders/P1.png", "colmap_run.json",
-                     "logs/colmap.log", "logs/train.log"}
+    # najlepšie overené nastavenie / best verified setting
+    assert json.loads(train_env["STRATEGY"]) == {"grow_grad2d": 0.0004}
+    assert level_cmd[2] == train_cmd[2]
+    assert zipfile.ZipFile(archive).read("point_cloud.ply") == b"levelled"
+    assert names == {"scene_transform.json", "point_cloud.ply", "metrics.json", "renders/P1.png", "colmap_run.json",
+                     "logs/colmap.log", "logs/train.log", "logs/level.log"}
+
+
+@pytest.mark.parametrize("size,expected", [((1920, 1080), 2), ((1080, 1920), 2), ((3840, 2160), 4), ((800, 600), 1)])
+def test_downscale_keeps_the_long_side_near_1000_px(tmp_path, size, expected):
+    Image.new("RGB", size).save(tmp_path / "a.jpg")
+    assert pipeline.downscale_for(tmp_path) == expected
+
+
+def test_failed_levelling_keeps_the_trained_scene(tmp_path, monkeypatch):
+    import subprocess
+
+    real = fake_run_command([])
+
+    def run(command, log_path, env=None):
+        if Path(command[1]).name == "room_level.py":
+            raise subprocess.CalledProcessError(1, command)
+        real(command, log_path, env)
+
+    monkeypatch.setattr(pipeline, "run_command", run)
+    monkeypatch.setenv("TRAIN_DOWNSCALE", "4")
+    (tmp_path / "input").mkdir()
+    archive = zipfile.ZipFile(pipeline.run_pipeline(tmp_path / "input", tmp_path / "job"))
+    assert archive.read("point_cloud.ply") == b"ply"
+    assert json.loads(archive.read("scene_transform.json"))["levelled"] is False
+
+
+def test_mcmc_does_not_get_the_default_strategy_options(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(pipeline, "run_command", fake_run_command(calls))
+    monkeypatch.setenv("DENSIFY", "mcmc")
+    monkeypatch.setenv("TRAIN_DOWNSCALE", "4")
+    pipeline.run_training(tmp_path / "sparse", tmp_path, tmp_path / "job")
+    assert "STRATEGY" not in calls[0][1]
 
 
 def test_pipeline_fails_when_training_produced_no_scene(tmp_path, monkeypatch):
@@ -63,6 +105,7 @@ def test_pipeline_fails_when_training_produced_no_scene(tmp_path, monkeypatch):
             (Path(command[4]) / "point_cloud.ply").unlink()
 
     monkeypatch.setattr(pipeline, "run_command", run)
+    monkeypatch.setenv("TRAIN_DOWNSCALE", "4")
     with pytest.raises(RuntimeError, match="point_cloud.ply"):
         pipeline.run_pipeline(tmp_path / "input", tmp_path / "job")
 

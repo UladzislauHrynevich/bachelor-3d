@@ -25,6 +25,7 @@ from uuid import UUID
 from backend.database.database import SessionLocal
 from backend.database.models import ProjectImage
 from backend.project_manager import get_project_directory
+from backend.services import frame_selection
 
 
 MIN_FRAME_COUNT = 10
@@ -256,7 +257,8 @@ def probe_video(path: Path) -> dict:
 
 
 def register_video(project_id, video_id, upload_file,
-                   requested_frame_count: int | None = None) -> dict:
+                   requested_frame_count: int | None = None,
+                   selection: str = "uniform") -> dict:
     """SK: Uloží nahrané video, zistí jeho vlastnosti a zapíše video.json (stav 'uploaded'). Bez requested_frame_count
     sa použije odporúčaný počet. Pri chybe sa priečinok videa odstráni.
 
@@ -289,6 +291,7 @@ def register_video(project_id, video_id, upload_file,
                 "user" if requested_frame_count else "recommended"
             ),
             "recommendation": recommendation,
+            "frame_selection": selection,
             "extracted_frame_count": 0,
             "status": "uploaded",
             "error": None,
@@ -334,9 +337,8 @@ def build_select_expression(total_frames: int, count: int) -> str:
     )
 
 
-def _run_ffmpeg_select(source: Path, total_frames: int, count: int,
+def _run_ffmpeg_select(source: Path, select_expr: str,
                        output_directory: Path) -> None:
-    select_expr = build_select_expression(total_frames, count)
     command = [
         "ffmpeg", "-v", "error", "-nostdin", "-y",
         "-i", str(source),
@@ -350,7 +352,11 @@ def _run_ffmpeg_select(source: Path, total_frames: int, count: int,
 
 
 def extract_frames(project_id, video_id, session_factory=None) -> dict:
-    """Extract evenly spaced frames into <project>/input, write frames.json,
+    """SK: Extrahuje vybrané snímky do <project>/input, zapíše frames.json a v jednej transakcii vytvorí riadky
+    ProjectImage. Pri chybe sa všetko vráti späť, vytvorené snímky sa zmažú a stav bude 'failed'. Vracia konečné
+    metadáta videa.
+
+    EN: Extract the selected frames into <project>/input, write frames.json,
     create ProjectImage rows in one transaction. On failure everything is
     rolled back, created frames are deleted and status becomes 'failed'.
     Returns the final video metadata."""
@@ -374,11 +380,23 @@ def extract_frames(project_id, video_id, session_factory=None) -> dict:
             metadata["total_frames"], metadata["requested_frame_count"]
         )
 
+        # SK: videá nahrané pred pridaním tejto voľby nemajú frame_selection
+        # EN: videos uploaded before the option existed have no frame_selection
+        scores, dropped = None, 0
+        if metadata.get("frame_selection") == "sharp":
+            scores, thumbnails = frame_selection.measure_video(source)
+            indices, dropped = frame_selection.choose_frames(
+                indices, scores, thumbnails
+            )
+            select_expr = frame_selection.list_expression(indices)
+        else:
+            select_expr = build_select_expression(
+                metadata["total_frames"], len(indices)
+            )
+
         shutil.rmtree(tmp_directory, ignore_errors=True)
         tmp_directory.mkdir(parents=True)
-        _run_ffmpeg_select(
-            source, metadata["total_frames"], len(indices), tmp_directory
-        )
+        _run_ffmpeg_select(source, select_expr, tmp_directory)
 
         produced = sorted(tmp_directory.glob("*.jpg"))
         if len(produced) != len(indices):
@@ -393,11 +411,14 @@ def extract_frames(project_id, video_id, session_factory=None) -> dict:
             destination = input_directory / frame_filename(video_id, frame_index)
             shutil.move(path, destination)
             moved_frames.append(destination)
-            frames.append({
+            frame = {
                 "filename": destination.name,
                 "frame_index": frame_index,
                 "timestamp_s": round(frame_index / fps, 6) if fps else None,
-            })
+            }
+            if scores is not None:
+                frame["sharpness"] = round(float(scores[frame_index]), 1)
+            frames.append(frame)
 
         # frames.json before the commit: a failed write must not leave DB rows
         # pointing to frames that the error handler deletes
@@ -420,7 +441,8 @@ def extract_frames(project_id, video_id, session_factory=None) -> dict:
 
         return update_video_metadata(
             project_id, video_id,
-            status="done", extracted_frame_count=len(frames), error=None,
+            status="done", extracted_frame_count=len(frames),
+            dropped_duplicates=dropped, error=None,
         )
 
     except Exception as error:

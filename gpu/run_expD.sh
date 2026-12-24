@@ -3,7 +3,10 @@
 #   G = grow_grad2d 0.0004, R = refine_stop_iter 7500, GR = oboje; seed 0, 1, 2; podmnožina "50" ako v sérii C.
 # Prepis bunky %%bash z notebooku na Kaggli. Bunka navyše dopĺňala do train_3dgs.py premenné SEED a STRATEGY (sed);
 # teraz sú priamo v skripte. OPACITY_RESET=0 zachováva vtedajšie správanie: gsplat 1.5.3 reset nevykonal.
-# V /kaggle/working musia byť train_3dgs.py a splits_uniform.json (= gpu/splits/south-building-uniform.json).
+# SK: V /kaggle/working musia byť train_3dgs.py, geometry.py a splits_uniform.json (=
+# gpu/splits/south-building-uniform.json).
+# EN: /kaggle/working must contain train_3dgs.py, geometry.py and splits_uniform.json (=
+# gpu/splits/south-building-uniform.json).
 W=${W:-/kaggle/working}
 IN=${IN:-/kaggle/input}
 mkdir -p $W/logs

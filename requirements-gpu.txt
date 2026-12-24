@@ -3,3 +3,4 @@
 # gsplat 1.5.3 nevykonáva reset nepriehľadnosti; rieši to gpu/train_3dgs.py (OPACITY_RESET).
 gsplat==1.5.3
 pycolmap==4.2.1
+scipy                 # room_level.py: zvislica scény (na Kaggli a v Colabe je predinštalovaný)
