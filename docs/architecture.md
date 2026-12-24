@@ -560,7 +560,7 @@ rewritten from them, tested without a GPU, and not yet run on one.
 | T | 200 / 50 | tuning on validation views, seed 0: `grow4` (control), `grow4reg`, `absgrad`, `mcmc` | planned |
 | U | 228 / 150 / 100 / 50 | winner of T on the test views, seeds 0 / 1, compared with X and Y | planned |
 | S | South Building 112 / 50 | winner of T, seeds 0 / 1 / 2, compared with E | planned |
-| Y | 228 / 150 / 100 / 50 | V and W repeated on the corrected poses, 14 runs; with X, seeds 0 / 1 for every configuration | running (started 24 December 2026) |
+| Y | 228 / 150 / 100 / 50 | V and W repeated on the corrected poses, 14 runs; with X, seeds 0 / 1 for every configuration | done (24 December 2026) |
 
 Series T, U and S (`gpu/run_room.py`, settings in `CANDIDATES`): new settings
 are chosen on validation views (`EVAL_SET=val`: images 4, 12, 20, …, halfway
@@ -700,7 +700,7 @@ Analysis → Conclusions
 [x] Experiment series A–G on South Building (50 models; PSNR per view in
     docs/data/psnr_per_view.csv)
 [x] Second scene (own room video): corrected camera poses, series X
-[~] Series Y: fewer frames on the corrected poses of the room
+[x] Series Y: fewer frames on the corrected poses of the room
 
 [ ] Experiment and Metric tables (results are in metrics.json files)
 [ ] Worker with the 3dgs pipeline run on a GPU as a full job (claim →
