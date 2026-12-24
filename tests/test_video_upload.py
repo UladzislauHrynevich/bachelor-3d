@@ -187,9 +187,10 @@ def test_frame_count_above_total_extracts_all(api, test_video):
 @pytest.mark.parametrize("duration,count,basis", [
     (268, 268, "standard"),     # prvé video izby, 4:28 / first room video, 4:28
     (300, 300, "standard"),
-    (130, 130, "standard"),
-    (129, 130, "raised"),
-    (60, 130, "raised"),
+    (200, 200, "standard"),
+    (199, 200, "raised"),
+    (67, 200, "raised"),
+    (60, 180, "too_short"),
     (30, 90, "too_short"),
     (1, 10, "too_short"),       # nikdy menej než najmenší povolený počet / never below the smallest allowed number
     (3600, 300, "capped"),
