@@ -294,7 +294,11 @@ def _run_ffmpeg_select(source: Path, select_expr: str,
 
 
 def extract_frames(project_id, video_id, session_factory=None) -> dict:
-    """Extract the selected frames into <project>/input, write frames.json,
+    """SK: Extrahuje vybrané snímky do <project>/input, zapíše frames.json a v jednej transakcii vytvorí riadky
+    ProjectImage. Pri chybe sa všetko vráti späť, vytvorené snímky sa zmažú a stav bude 'failed'. Vracia konečné
+    metadáta videa.
+
+    EN: Extract the selected frames into <project>/input, write frames.json,
     create ProjectImage rows in one transaction. On failure everything is
     rolled back, created frames are deleted and status becomes 'failed'.
     Returns the final video metadata."""
@@ -318,7 +322,8 @@ def extract_frames(project_id, video_id, session_factory=None) -> dict:
             metadata["total_frames"], metadata["requested_frame_count"]
         )
 
-        # videos uploaded before the option existed have no frame_selection
+        # SK: videá nahrané pred pridaním tejto voľby nemajú frame_selection
+        # EN: videos uploaded before the option existed have no frame_selection
         scores, dropped = None, 0
         if metadata.get("frame_selection") == "sharp":
             scores, thumbnails = frame_selection.measure_video(source)

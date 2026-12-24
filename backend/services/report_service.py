@@ -1,4 +1,9 @@
-"""Short report about a finished reconstruction, read from its result.zip.
+"""SK: Krátka správa o hotovej rekonštrukcii načítaná z jej result.zip.
+
+Používateľovi povie, ktoré časti natáčania COLMAP nezaradil (tieto miesta v scéne chýbajú alebo sú rozmazané a oplatí
+sa ich natočiť znova), a dá čísla potrebné na porovnanie rekonštrukcií.
+
+EN: Short report about a finished reconstruction, read from its result.zip.
 
 Tells the user which parts of the filming COLMAP could not place (these places
 are missing or blurred in the scene and are worth filming again) and gives the
@@ -27,7 +32,7 @@ def frame_times(project_directory: Path) -> dict[str, float]:
 
 def find_gaps(names: list[str], missing: set[str],
               times: dict[str, float]) -> list[dict]:
-    """Runs of neighbouring images that were not registered."""
+    """Úseky susedných snímok, ktoré sa nezaregistrovali. / Runs of neighbouring images that were not registered."""
     gaps, run = [], []
     for name in [*sorted(names), None]:
         if name in missing:
@@ -50,8 +55,9 @@ def build_report(project_directory: Path, archive_path: Path) -> dict:
     input_directory = project_directory / "input"
     names = [p.name for p in input_directory.glob("*")
              if p.suffix.lower() in IMAGE_SUFFIXES]
-    # training uses the largest model only; images of the smaller models are
-    # registered for COLMAP but missing in the scene
+    # SK: tréning používa len najväčší model; snímky menších modelov sú pre COLMAP registrované, ale v scéne chýbajú
+    # EN: training uses the largest model only; images of the smaller models are registered for COLMAP but missing in
+    # the scene
     used = {*metrics.get("train_images", []), *metrics.get("test_images", [])}
     missing = (set(names) - used if used
                else set(colmap.get("unregistered_images", [])))

@@ -29,7 +29,8 @@ COLMAP = {"input_images": 10, "models": [{"registered_images": 7, "mean_reprojec
 
 def test_report_lists_places_missing_in_the_scene(api):  # noqa: F811
     client, engine, root = api
-    # f09 is registered only in the second, smaller model, so it is missing in the scene too
+    # SK: f09 je registrovaná len v druhom, menšom modeli, preto v scéne tiež chýba
+    # EN: f09 is registered only in the second, smaller model, so it is missing in the scene too
     job_id = finished_job(engine, root, {"colmap_run.json": COLMAP, "metrics.json": {
         "psnr_test": 25.5, "ssim_test": 0.9, "fog_share": 0.02,
         "test_images": ["f00.jpg", "f08.jpg"], "train_images": [f"f{i:02d}.jpg" for i in (1, 2, 5, 6, 7)]}})

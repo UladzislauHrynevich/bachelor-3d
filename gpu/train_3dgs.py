@@ -1,4 +1,4 @@
-"""Minimálny tréning 3D Gaussian Splatting (gsplat) nad rekonštrukciou COLMAP.
+"""SK: Minimálny tréning 3D Gaussian Splatting (gsplat) nad rekonštrukciou COLMAP.
 
 Použitie:
     python train_3dgs.py <sparse_model_dir> <images_dir> <out_dir> [steps] [downscale] [undistort 0/1] [train_count]
@@ -26,6 +26,32 @@ Použitie:
   kamere, čiže meria „hmlu“ a plávajúce gaussiány aj tam, kde ich PSNR neukáže (gpu/geometry.py)
 - train/test: každý 8. snímok (podľa mena) je testovací a nepoužíva sa pri tréningu
 - výstup: point_cloud.ply (formát 3DGS), metrics.json, renders/*.png (test GT | render)
+
+EN: Minimal 3D Gaussian Splatting training (gsplat) on top of a COLMAP reconstruction.
+
+- train_count: how many training images to use (0 = all). They are picked evenly from the training set,
+  the test images (every 8th) are always the same and the poses come from the full reconstruction (variant A)
+
+- undistort=1: images and cameras are first undistorted with COLMAP (pycolmap.undistort_images) to the PINHOLE model;
+  if that fails, training continues without it and metrics.json says so (undistorted=false)
+
+- SPLITS_FILE + SPLIT_KEY (environment variables): the training subset is taken from a splits file
+  (e.g. gpu/splits/south-building.json, key "0.5") instead of train_count; the subsets are nested (series B)
+- SEED, STRATEGY (environment variables): the seed and a JSON with DefaultStrategy parameters
+- OPACITY_RESET=1 (default): opacity reset every reset_every steps as in the original 3DGS.
+  gsplat 1.5.3 never runs it because of a bug in the condition (`== 0 & step > 0`), so this script does it.
+  OPACITY_RESET=0 repeats the behaviour of series A–D (December 2026), which ran without the reset
+- DENSIFY=default|mcmc: densification of the original 3DGS or MCMC (Kheradmand et al. 2024). STRATEGY applies to the
+  chosen strategy. With MCMC the opacity is not reset, the gaussians start smaller and more opaque, and the loss
+  has the terms OPACITY_REG and SCALE_REG (0.01 by default).
+  With "absgrad": true in STRATEGY, grow_grad2d has to be raised too (gsplat recommends 0.0008)
+- EVAL_SET=test|val: while tuning settings, quality is measured on validation views (the 4th of every 8 images, halfway
+  between the test ones), which are then not used for training. With EVAL_SET=val the test views are not evaluated
+  at all and metrics.json has the keys psnr_val, ssim_val instead of psnr_test, ssim_test
+- fog_share (metrics.json): share of COLMAP points in front of which the model is at least 20 % closer to the camera
+  in an evaluated view, so it measures "fog" and floating gaussians even where PSNR does not show them (gpu/geometry.py)
+- train/test: every 8th image (by name) is a test image and is not used for training
+- output: point_cloud.ply (3DGS format), metrics.json, renders/*.png (test GT | render)
 """
 import json
 import math
@@ -199,7 +225,8 @@ def main(sparse_dir, images_dir, out_dir, steps=7000, downscale=4, do_undistort=
     train_ids = {d["image_id"] for d in train}
     mask = np.array([sum(i in train_ids for i in set(t)) >= 2 for t in tracks])
     points_all = len(xyz)
-    # body na kontrolu hĺbky: aspoň 3 snímky, teda spoľahlivejšie než inicializačné minimum
+    # SK: body na kontrolu hĺbky: aspoň 3 snímky, teda spoľahlivejšie než inicializačné minimum
+    # EN: points for the depth check: at least 3 images, so more reliable than the minimum for initialization
     points_of = {d["image_id"]: [] for d in evaluated}
     for point, track in zip(xyz, tracks):
         if len(set(track)) >= 3:
@@ -300,7 +327,9 @@ def main(sparse_dir, images_dir, out_dir, steps=7000, downscale=4, do_undistort=
             opt.step()
             opt.zero_grad(set_to_none=True)
         means_sched.step()
-        if mcmc:  # ako v gsplat: presun, pridanie a šum až po kroku optimalizátora
+        # SK: ako v gsplat: presun, pridanie a šum až po kroku optimalizátora
+        # EN: as in gsplat: relocation, adding and noise come after the optimizer step
+        if mcmc:
             strategy.step_post_backward(params, optimizers, state, step, info, lr=means_sched.get_last_lr()[0])
         if step % 500 == 0 or step == steps - 1:
             print(f"step {step:5d}  loss {loss.item():.4f}  gaussians {params['means'].shape[0]}  "

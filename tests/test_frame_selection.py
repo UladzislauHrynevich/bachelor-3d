@@ -15,7 +15,9 @@ needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg
 
 @pytest.fixture(scope="module")
 def shaky_video(tmp_path_factory):
-    """6 s: the camera pans (0-3 s) with every frame blurred except n % 10 == 6, then stands still (3-6 s)."""
+    """SK: 6 s: kamera sa otáča (0-3 s) a ostrá je len snímka s n % 10 == 6, potom stojí (3-6 s).
+
+    EN: 6 s: the camera pans (0-3 s) with every frame blurred except n % 10 == 6, then stands still (3-6 s)."""
     folder = tmp_path_factory.mktemp("shaky")
     noise = np.random.default_rng(0).integers(0, 255, (45, 160), np.uint8)
     wide = Image.fromarray(noise).resize((1280, 360), Image.NEAREST)
@@ -36,7 +38,8 @@ def test_takes_sharp_frames_and_drops_the_still_part(shaky_video):
     scores, thumbnails = fs.measure_video(shaky_video)
     assert len(scores) == 60
     chosen, dropped = fs.choose_frames(select_frame_indices(60, 6), scores, thumbnails)
-    # one frame per second: 6, 16, 26 are the sharp ones, then a single frame of the still part
+    # SK: jedna snímka za sekundu: ostré sú 6, 16, 26, potom jediná snímka z nehybnej časti
+    # EN: one frame per second: 6, 16, 26 are the sharp ones, then a single frame of the still part
     assert chosen[:3] == [6, 16, 26]
     assert len(chosen) == 4 and dropped == 2
 
@@ -54,7 +57,7 @@ def test_api_extracts_exactly_the_selected_frames(api, shaky_video):  # noqa: F8
     assert metadata["status"] == "done", metadata["error"]
     assert metadata["frame_selection"] == "sharp"
     assert metadata["extracted_frame_count"] == len(frames) == 12 - metadata["dropped_duplicates"]
-    # the files really hold the frames written in frames.json
+    # súbory naozaj obsahujú snímky zapísané vo frames.json / the files really hold the frames written in frames.json
     scores, thumbnails = fs.measure_video(shaky_video)
     for frame in frames:
         picture = Image.open(tmp_path / project_id / "input" / frame["filename"]).convert("L")

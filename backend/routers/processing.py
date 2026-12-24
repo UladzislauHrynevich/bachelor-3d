@@ -288,7 +288,9 @@ def get_processing_report(
     job_id: UUID,
     db: Session = Depends(get_db),
 ):
-    """Kvalita a náklady rekonštrukcie a miesta natáčania, ktoré COLMAP nezaradil."""
+    """SK: Kvalita a náklady rekonštrukcie a miesta natáčania, ktoré COLMAP nezaradil.
+
+    EN: Quality and cost of the reconstruction and the filmed places COLMAP could not register."""
     job = db.get(ProcessingJob, job_id)
 
     if job is None:

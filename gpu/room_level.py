@@ -1,10 +1,17 @@
-"""Zvislý smer scény a vyrovnanie modelu (vlastná izba, séria X a Y).
+"""SK: Zvislý smer scény a vyrovnanie modelu (vlastná izba, séria X a Y).
 
 COLMAP volí osi sveta ľubovoľne, preto je scéna naklonená. Zvislica sa hľadá z normál plôch: podlaha a stoly sú
 na ňu kolmé, steny s ňou rovnobežné. Vyrovnaný .ply slúži len na prezeranie, metriky sa počítajú pred otočením.
 Prepis kódu z notebookov expx-room-fixed-poses a room-recolmap-masked (Kaggle, 23.12.2026).
 
     python gpu/room_level.py sparse/0 point_cloud.ply level_model.ply [transform.json]
+
+EN: Vertical direction of the scene and levelling of the model (own room, series X and Y).
+
+COLMAP picks the world axes arbitrarily, so the scene is tilted. The vertical is found from surface normals: the
+floor and tables are perpendicular to it, walls are parallel. The levelled .ply is for viewing only, metrics are
+computed before the rotation. Rewritten from the notebooks expx-room-fixed-poses and room-recolmap-masked (Kaggle, 23
+Dec 2026).
 """
 import json
 import sys
@@ -122,5 +129,5 @@ if __name__ == "__main__":
     print("UP", up.round(4), "score", round(score, 3))
     R = between(up, np.array([0, -1., 0]))
     level_ply(sys.argv[2], sys.argv[3], R)
-    if len(sys.argv) > 4:  # x_vyrovnané = R @ x_colmap
+    if len(sys.argv) > 4:  # x_vyrovnané = R @ x_colmap / x_levelled = R @ x_colmap
         Path(sys.argv[4]).write_text(json.dumps({"levelled": True, "rotation": R.tolist(), "score": round(score, 3)}))

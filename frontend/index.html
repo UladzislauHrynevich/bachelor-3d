@@ -558,7 +558,8 @@ function gapText(gap) {
   return `${where} (кадров: ${gap.images})`;
 }
 
-// Only reconstruction jobs have a report; the test worker has nothing to show.
+// SK: Správu majú len úlohy s rekonštrukciou; testovací worker nemá čo zobraziť.
+// EN: Only reconstruction jobs have a report; the test worker has nothing to show.
 async function showReport(jobId, gen) {
   let r;
   try {

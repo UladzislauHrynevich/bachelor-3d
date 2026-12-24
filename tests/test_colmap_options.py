@@ -1,4 +1,6 @@
-"""Celý colmap_reference.py na malej syntetickej scéne (CPU) a voľba príznakov."""
+"""SK: Celý colmap_reference.py na malej syntetickej scéne (CPU) a voľba príznakov.
+
+EN: The whole colmap_reference.py on a small synthetic scene (CPU) and the choice of features."""
 import json
 import sys
 from pathlib import Path
@@ -29,7 +31,8 @@ def test_sift_reconstruction_of_a_textured_corner(tmp_path, monkeypatch):
     images = tmp_path / "images"
     images.mkdir()
     K = np.array([[500.0, 0, 240], [0, 500, 180], [0, 0, 1]])
-    # dve kolmé steny s náhodnou textúrou, kamera okolo nich krúži
+    # SK: dve kolmé steny s náhodnou textúrou, kamera okolo nich krúži
+    # EN: two perpendicular walls with random texture, the camera circles around them
     walls = [(np.array([[-2, -1.5, 4], [0, -1.5, 6], [0, 1.5, 6], [-2, 1.5, 4.0]])),
              (np.array([[0, -1.5, 6], [2, -1.5, 4], [2, 1.5, 4], [0, 1.5, 6.0]]))]
     textures = [cv2.GaussianBlur(cv2.resize(rng.integers(0, 255, (150, 140, 3), np.uint8), (560, 600),

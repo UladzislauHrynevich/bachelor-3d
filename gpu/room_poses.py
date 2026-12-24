@@ -1,4 +1,4 @@
-"""Pózy kamier vlastnej izby s maskou obrazoviek a bez nej (COLMAP) a kontrola náklonu stola.
+"""SK: Pózy kamier vlastnej izby s maskou obrazoviek a bez nej (COLMAP) a kontrola náklonu stola.
 
 Prepis notebooku room-recolmap-masked (Kaggle, T4 x2, 23.12.2026, 4288 s; bočné náhľady vynechané).
 FEATURES=aliked zopakuje postup s príznakmi ALIKED a LightGlue (viď colmap_reference.py), aby sa zaregistrovalo viac
@@ -7,6 +7,13 @@ Varianty: mask / nomask × default / strict. Série X a Y používajú mask/spar
 
     pip install pycolmap-cuda12==4.2.1 scipy
     python gpu/room_poses.py snimky masky vystup [stara_rekonstrukcia/sparse/0]
+
+EN: Camera poses of the own room with and without a mask over the screens (COLMAP), and a check of the table tilt.
+
+Rewritten from the notebook room-recolmap-masked (Kaggle, T4 x2, 23 Dec 2026, 4288 s; side previews left out).
+FEATURES=aliked repeats the procedure with ALIKED features and LightGlue (see colmap_reference.py) to register more
+images of walls and the ceiling; use a different output folder. Variants: mask / nomask × default / strict. Series X
+and Y use mask/sparse_default/0.
 """
 import os
 import shutil
