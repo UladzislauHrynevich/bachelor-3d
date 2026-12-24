@@ -49,7 +49,7 @@
 - `select_frame_indices` (выбор номеров кадров): номера уникальны и распределены равномерно (параметризация: 120/10, 120/120, 1000/300, 2001/2000, 37/10); не больше, чем кадров в видео.
 - `POST /projects/{id}/video`:
   - exactly `frame_count` frames are extracted; if more are requested than exist, all are taken; without `frame_count` the recommended number is used (1 frame per second, from 130 to 300, at most 3 frames per second for a short video); the maximum is 2000;
-  - извлечённые кадры совпадают с выбранными номерами: для 3 кадров эталон декодируется отдельным вызовом `ffmpeg -vf select=eq(n,…)`, пиксели сравниваются побайтно;
+  - the extracted frames match the chosen numbers: for 3 frames the reference is decoded by a separate `ffmpeg -vf select=eq(n,…)` call and the pixels are compared byte by byte;
   - не видео / картинка без видеопотока → 400; `frame_count` вне диапазона (0, 9, 2001, 5000) → 422; слишком большой файл (лимит в тесте подменён на 1000 байт) → 413, и файл удаляется;
   - неизвестный проект → 404;
   - откат (`test_ffmpeg_failure_rolls_back`, несмотря на имя, ломает **базу данных** после извлечения): статус `failed`, текст ошибки сохранён, в `input/` пусто, записей `ProjectImage` нет;
