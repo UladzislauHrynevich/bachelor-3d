@@ -7,6 +7,8 @@ Spustenie na Kaggle (GPU T4, Internet On):
 Požiadavka:  GET /render?token=..&x=..&y=..&z=..&yaw=..&pitch=..&w=960&h=540&fov=60&q=80
 Odpoveď:     image/jpeg + hlavičky X-Render-Ms, X-Readback-Ms, X-Encode-Ms, X-Server-Ms
              (rozpad latencie na strane servera; sieť meria klient).
+Spoločná prehliadka: POST /session (gpu/session.py), bod scény pod kurzorom: GET /pick?…&u=..&v=.. (0–1 od ľavého
+horného rohu). Bez GPU a bez modelu, iba pre účastníkov s vlastným súborom: --session-only.
 
 Póza je v rovnakých súradniciach ako klientsky viewer (viewer/src/main.ts):
 scéna zo súboru je otočená o 180° okolo osi X (INRIA/COLMAP má os Y nadol),
@@ -17,6 +19,7 @@ Server je cez tunel verejne dostupný → každá požiadavka musí niesť náho
 """
 import argparse
 import io
+import json
 import math
 import os
 import secrets
@@ -28,6 +31,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # spúšťa sa aj ako skript
+from gpu.session import Session, SessionFull, parse_state  # noqa: E402
 from gpu.tunnel import QuickTunnel  # noqa: E402
 
 # verejná stránka viewera (.github/workflows/viewer-pages.yml); neobsahuje žiadnu scénu
@@ -63,6 +67,25 @@ def intrinsics(w, h, fov_deg):
     """K pre vertikálne zorné pole (ako PerspectiveCamera.fov v three.js)."""
     f = 0.5 * h / math.tan(math.radians(fov_deg) / 2)
     return [[f, 0.0, w / 2], [0.0, f, h / 2], [0.0, 0.0, 1.0]]
+
+
+PICK = 16  # px, strana výrezu okolo kurzora: netreba rátať celú snímku
+
+
+def pick_intrinsics(w, h, fov_deg, u, v):
+    """K výrezu PICK×PICK, v ktorom je bod (u, v) snímky w×h stredom pixelu [PICK//2, PICK//2]."""
+    k = intrinsics(w, h, fov_deg)
+    k[0][2] += PICK // 2 + 0.5 - u * w
+    k[1][2] += PICK // 2 + 0.5 - v * h
+    return k
+
+
+def pick_point(req, u, v, depth):
+    """Bod sveta viewera v bode (u, v) snímky a v hĺbke depth pozdĺž osi pohľadu."""
+    half = math.tan(math.radians(req["fov"]) / 2)
+    cam = ((2 * u - 1) * half * req["w"] / req["h"] * depth, (1 - 2 * v) * half * depth, -depth)
+    r = camera_rotation(req["yaw"], req["pitch"])
+    return [p + sum(r[i][k] * cam[k] for k in range(3)) for i, p in enumerate((req["x"], req["y"], req["z"]))]
 
 
 def parse_ply_header(head: bytes):
@@ -105,6 +128,7 @@ def parse_query(qs: str):
         "yaw": num("yaw", lo=-1e5, hi=1e5), "pitch": num("pitch", lo=-90, hi=90),
         "w": int(num("w", 960, 16, MAX_W)), "h": int(num("h", 540, 16, MAX_H)),
         "fov": num("fov", 60, 10, 120), "q": int(num("q", 80, 10, 95)),
+        "u": num("u", 0.5, 0, 1), "v": num("v", 0.5, 0, 1),
     }
 
 # ---------- GPU časť (torch + gsplat, iba na Kaggle/Colab) ----------
@@ -161,8 +185,23 @@ class Renderer:
         t3 = time.perf_counter()
         return buf.getvalue(), {"X-Render-Ms": (t1 - t0) * 1e3, "X-Readback-Ms": (t2 - t1) * 1e3, "X-Encode-Ms": (t3 - t2) * 1e3}
 
+    def depth(self, req):
+        """Hĺbka povrchu v bode (u, v) snímky, None ak tam model takmer nič nemá."""
+        import torch
+        from gsplat import rasterization
+        view = torch.tensor(pose_to_viewmat(req["x"], req["y"], req["z"], req["yaw"], req["pitch"]), device="cuda")
+        k = torch.tensor(pick_intrinsics(req["w"], req["h"], req["fov"], req["u"], req["v"]), device="cuda")
+        with self.lock:
+            img, alpha, _ = rasterization(**self.g, viewmats=view[None], Ks=k[None], width=PICK, height=PICK,
+                                          sh_degree=self.sh_degree, render_mode="ED")
+            c = PICK // 2
+            return float(img[0, c, c, 0]) if float(alpha[0, c, c, 0]) >= 0.5 else None
+
 
 def make_handler(renderer, token):
+    """renderer None: iba spoločná prehliadka, bez snímok."""
+    session = Session()
+
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"  # keep-alive: bez nového TCP/TLS spojenia na každú snímku
         # TCP_NODELAY: hlavičky a telo idú v dvoch zápisoch; s Nagleho algoritmom a oneskoreným ACK klienta
@@ -184,9 +223,11 @@ def make_handler(renderer, token):
         def do_GET(self):
             t0 = time.perf_counter()
             url = urlparse(self.path)
+            if url.path == "/health" and renderer is None:
+                return self.send(200, b"ok session only\n")
             if url.path == "/health":
                 return self.send(200, f"ok {renderer.n} gaussians, sh_degree {renderer.sh_degree}\n".encode())
-            if url.path != "/render":
+            if url.path not in ("/render", "/pick") or renderer is None:
                 return self.send(404, b"not found\n")
             try:
                 req = parse_query(url.query)
@@ -195,26 +236,55 @@ def make_handler(renderer, token):
             if not secrets.compare_digest(req["token"], token):
                 return self.send(403, b"bad token\n")
             try:
+                if url.path == "/pick":
+                    depth = renderer.depth(req)
+                    point = None if depth is None else pick_point(req, req["u"], req["v"], depth)
+                    return self.send(200, json.dumps({"point": point}).encode(), "application/json")
                 jpeg, timing = renderer.render(req)
             except Exception as e:  # napr. nedostatok pamäte GPU pri veľkom rozlíšení: odpoveď 500 namiesto zhodeného spojenia
                 return self.send(500, f"render failed: {type(e).__name__}: {e}\n".encode())
             timing["X-Server-Ms"] = (time.perf_counter() - t0) * 1e3
             self.send(200, jpeg, "image/jpeg", timing)
 
+        def do_POST(self):
+            length = self.headers.get("Content-Length", "")
+            if not length.isdecimal() or int(length) > 2048:
+                self.close_connection = True  # telo ostalo neprečítané, spojenie sa nedá použiť ďalej
+                return self.send(413, b"body too large\n")
+            body = self.rfile.read(int(length))
+            if urlparse(self.path).path != "/session":
+                return self.send(404, b"not found\n")
+            try:
+                state = parse_state(body)
+            except (ValueError, RecursionError) as e:
+                return self.send(400, f"bad request: {e}\n".encode())
+            if not secrets.compare_digest(state["token"].encode(errors="replace"), token.encode()):
+                return self.send(403, b"bad token\n")
+            try:
+                reply = session.update(state)
+            except SessionFull:
+                return self.send(409, b"session full\n")
+            self.send(200, json.dumps(reply).encode(), "application/json")
+
         def log_message(self, *args):
             pass  # bez logu na každú snímku
     return Handler
 
 
-def viewer_link(viewer, base, token):
-    """Odkaz, ktorý otvorí viewer rovno v serverovom režime. Adresa a token sú za #, takže sa neposielajú hostingu viewera."""
-    return f"{viewer.rstrip('/')}/#{urlencode({'render': base, 'token': token})}"
+def viewer_link(viewer, base, token, params=("render",)):
+    """Odkaz, ktorý viewer rovno pripojí. Adresa a token sú za #, takže sa neposielajú hostingu viewera."""
+    return f"{viewer.rstrip('/')}/#{urlencode({**dict.fromkeys(params, base), 'token': token})}"
 
 
-def announce(base, token, viewer):
+def announce(base, token, viewer, session_only=False):
+    if session_only:
+        print(f"\nSERVER: {base}\nTOKEN:  {token}\n\nSPOLOČNÁ PREHLIADKA (každý si otvorí ten istý súbor sám): "
+              f"{viewer_link(viewer, base, token, ('session',))}\n", flush=True)
+        return
     print(f"\nSERVER: {base}\nTOKEN:  {token}\ntest:   {base}/render?token={token}&x=0&y=0&z=5&yaw=0&pitch=0"
           f"\n\nVIEWER (aj z telefónu): {viewer_link(viewer, base, token)}"
-          f"\nviewer na počítači:     {viewer_link('http://localhost:5173', base, token)}\n", flush=True)
+          f"\nviewer na počítači:     {viewer_link('http://localhost:5173', base, token)}"
+          f"\nSPOLOČNÁ PREHLIADKA:    {viewer_link(viewer, base, token, ('render', 'session'))}\n", flush=True)
 
 
 def scene_url(backend, job_id):
@@ -240,31 +310,39 @@ def main():
     ap.add_argument("--port", type=int, default=8765, help="predvolene 8765, aby nekolidoval s backendom na 8000")
     ap.add_argument("--tunnel", action="store_true", help="zverejniť cez Cloudflare quick tunnel")
     ap.add_argument("--viewer", default=VIEWER_URL, help="adresa viewera pre vypísaný odkaz")
+    ap.add_argument("--session-only", action="store_true", help="iba spoločná prehliadka: bez GPU, bez modelu")
     args = ap.parse_args()
-    if bool(args.ply) == bool(args.job):
-        ap.error("zadaj buď cestu k .ply, alebo --job")
+    if bool(args.ply) + bool(args.job) + args.session_only != 1:
+        ap.error("zadaj buď cestu k .ply, alebo --job, alebo --session-only")
     if args.job:
         args.ply = download_scene(args.backend, args.job)
+    serve(None if args.session_only else load_renderer(args.ply), args)
 
+
+def load_renderer(ply):
     import torch
     print("GPU:", torch.cuda.get_device_name(0), "| torch", torch.__version__)
     t = time.perf_counter()
-    renderer = Renderer(args.ply)
+    renderer = Renderer(ply)
     print(f"načítané {renderer.n} gaussiánov, sh_degree {renderer.sh_degree}, {time.perf_counter() - t:.1f} s")
     renderer.render(parse_query("x=0&y=0&z=5&yaw=0&pitch=0&w=64&h=64"))  # zahriatie: prvé volanie kompiluje CUDA jadrá
     print("zahriatie hotové")
+    return renderer
 
+
+def serve(renderer, args):
+    say = lambda url: announce(url, token, args.viewer, session_only=renderer is None)
     token = secrets.token_urlsafe(16)
     server = ThreadingHTTPServer(("0.0.0.0", args.port), make_handler(renderer, token))
     if not args.tunnel:
-        announce(f"http://localhost:{args.port}", token, args.viewer)
+        say(f"http://localhost:{args.port}")
         return server.serve_forever()
     # server musí bežať už pred tunelom: adresa sa vypíše až po overení /health cez internet
     threading.Thread(target=server.serve_forever, daemon=True).start()
     tunnel = QuickTunnel(args.port, "/health")
     try:
-        announce(tunnel.start(), token, args.viewer)
-        tunnel.watch(lambda url: announce(url, token, args.viewer))
+        say(tunnel.start())
+        tunnel.watch(say)
         threading.Event().wait()
     finally:
         tunnel.stop()

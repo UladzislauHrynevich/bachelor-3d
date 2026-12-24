@@ -14,3 +14,18 @@ const p = linkParams("?speed=1&token=old", "#render=https%3A%2F%2Fa-b.trycloudfl
 assert.deepEqual([p.get("render"), p.get("token"), p.get("speed")], ["https://a-b.trycloudflare.com", "x_-1", "1"]);
 assert.equal(linkParams("", "").get("render"), null);
 console.log("touch.ts, link.ts: ok");
+
+// double tap: same place, quick, without dragging or a second finger
+const { DoubleTap } = await import("./touch.ts");
+const tap = (d: InstanceType<typeof DoubleTap>, x: number, t: number, toX = x) => { d.press({ x, y: 0 }, t); return d.release({ x: toX, y: 0 }, t + 50); };
+let d = new DoubleTap();
+assert.deepEqual([tap(d, 0, 0), tap(d, 5, 200), tap(d, 5, 400)], [false, true, false]); // the third tap starts again
+assert.deepEqual([tap(new DoubleTap(), 0, 0), tap(d, 0, 2000)], [false, false]); // too late
+d = new DoubleTap();
+assert.deepEqual([tap(d, 0, 0), tap(d, 100, 200)], [false, false]); // elsewhere
+d = new DoubleTap();
+assert.deepEqual([tap(d, 0, 0), tap(d, 0, 200, 40)], [false, false]); // dragged: that was a turn
+d = new DoubleTap();
+tap(d, 0, 0); d.press({ x: 0, y: 0 }, 200); d.cancel();
+assert.equal(d.release({ x: 0, y: 0 }, 250), false);
+console.log("double tap: ok");
