@@ -127,10 +127,16 @@
         <input id="video-file" type="file" accept="video/*">
       </div>
       <div class="row">
-        <label for="frame-count">Число кадров (10–2000)</label>
-        <input id="frame-count" type="number" min="10" max="2000" step="1" value="300">
+        <label><input type="radio" name="frame-mode" value="recommended" checked>
+          Рекомендуемое число кадров<span id="frame-recommended"></span></label>
+      </div>
+      <div class="row">
+        <label><input type="radio" name="frame-mode" value="own"> Своё</label>
+        <input id="frame-count" type="number" min="10" max="2000" step="1" value="300"
+               aria-label="Своё число кадров (10–2000)" disabled>
         <button id="video-upload" disabled>Загрузить видео</button>
       </div>
+      <div id="frame-hint" class="muted"></div>
       <div class="row" id="video-progress-row" hidden>
         <progress id="video-progress" max="100" value="0"></progress>
         <span id="video-progress-text" class="muted mono"></span>
@@ -391,6 +397,59 @@ $("photos-upload").addEventListener("click", async () => {
 });
 
 // ---------------------------------------------------------------- video
+const FRAME_HINTS = {
+  standard: "1 кадр в секунду, как в наших экспериментах.",
+  raised: "Видео короткое, поэтому кадры берутся чаще, чтобы на обучение осталось около 100.",
+  too_short: "Видео слишком короткое: кадров может не хватить, лучше снять дольше.",
+  capped: "Видео длинное, поэтому кадры берутся реже. Больше 300 кадров мы не проверяли.",
+};
+
+function frameMode() {
+  return document.querySelector("input[name=frame-mode]:checked").value;
+}
+
+for (const radio of document.querySelectorAll("input[name=frame-mode]")) {
+  radio.addEventListener("change", () => { $("frame-count").disabled = frameMode() !== "own"; });
+}
+
+function videoDuration(file) {
+  return new Promise((resolve) => {
+    const video = document.createElement("video");
+    const url = URL.createObjectURL(file);
+    const finish = (seconds) => { URL.revokeObjectURL(url); resolve(seconds); };
+    video.preload = "metadata";
+    video.onloadedmetadata = () => finish(Number.isFinite(video.duration) ? video.duration : null);
+    video.onerror = () => finish(null);
+    video.src = url;
+  });
+}
+
+// Правило считает сервер. Если браузер не читает формат, число станет известно после загрузки.
+async function showRecommendation() {
+  const file = $("video-file").files[0];
+  $("frame-recommended").textContent = "";
+  $("frame-hint").textContent = "";
+  if (!file) return;
+  let r = null;
+  const seconds = await videoDuration(file);
+  if (seconds) {
+    try {
+      r = await api("GET", `/videos/recommended-frame-count?duration_s=${seconds}`);
+    } catch { /* число определит сервер при загрузке */ }
+  }
+  if ($("video-file").files[0] !== file) return;
+  if (!r) {
+    $("frame-hint").textContent = "Длину видео определит сервер после загрузки.";
+    return;
+  }
+  $("frame-recommended").textContent = `: ${r.frame_count}`;
+  $("frame-hint").textContent =
+    `${FRAME_HINTS[r.basis] ?? ""} Это ориентир по нашим опытам, а не точный оптимум.`;
+  if (frameMode() !== "own") $("frame-count").value = r.frame_count;
+}
+
+$("video-file").addEventListener("change", showRecommendation);
+
 $("video-upload").addEventListener("click", async () => {
   const file = $("video-file").files[0];
   const msg = $("video-msg");
@@ -398,7 +457,8 @@ $("video-upload").addEventListener("click", async () => {
 
   if (!projectId) return setMsg(msg, "Сначала создайте или откройте проект", "err");
   if (!file) return setMsg(msg, "Выберите видеофайл", "err");
-  if (!Number.isInteger(frameCount) || frameCount < 10 || frameCount > 2000) {
+  const own = frameMode() === "own";
+  if (own && (!Number.isInteger(frameCount) || frameCount < 10 || frameCount > 2000)) {
     return setMsg(msg, "Число кадров должно быть целым от 10 до 2000", "err");
   }
   if (file.size > MAX_VIDEO_SIZE) {
@@ -407,7 +467,7 @@ $("video-upload").addEventListener("click", async () => {
 
   const form = new FormData();
   form.append("video", file, file.name);
-  form.append("frame_count", String(frameCount));
+  if (own) form.append("frame_count", String(frameCount));
 
   const btn = $("video-upload");
   const row = $("video-progress-row");
@@ -434,6 +494,7 @@ $("video-upload").addEventListener("click", async () => {
     });
     setMsg(msg, "Видео принято, извлечение кадров…", "ok");
     $("video-file").value = "";
+    showRecommendation();
     if (gen === generation) {
       store.set(`lastVideo:${projectId}`, data.video_id);
       pollVideo(data.video_id, gen);
@@ -455,7 +516,8 @@ function renderVideo(v) {
   $("vi-fps").textContent = fmtNumber(v.fps, 3);
   $("vi-res").textContent = v.width && v.height ? `${v.width} × ${v.height}` : "—";
   $("vi-total").textContent = v.total_frames ?? "—";
-  $("vi-extracted").textContent = `${v.extracted_frame_count} из запрошенных ${v.requested_frame_count}`;
+  $("vi-extracted").textContent = `${v.extracted_frame_count} из запрошенных ${v.requested_frame_count}`
+    + (v.frame_count_source === "recommended" ? " (рекомендуемое число)" : "");
   $("vi-error").textContent = v.error || "";
 }
 
