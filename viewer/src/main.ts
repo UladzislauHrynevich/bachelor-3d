@@ -494,7 +494,7 @@ view.ondrop = (e) => {
   if (f) load(f).catch((err) => (status.textContent = `Ошибка: ${err.message}`));
 };
 
-// ?scene=<url> · ?render=<render-server url>&token=<token> (switches to server mode) · ?pose=x,y,z,yaw,pitch · ?speed=<units per second> · ?inflight=1…6|auto
+// ?scene=<url> · ?render=<render-server url>&token=<token> (switches to server mode) · ?pose=x,y,z,yaw,pitch · ?speed=<units per second> · ?inflight=1…10|auto
 // The same parameters work after #: the browser does not send that part to the host of the page, so the token stays private.
 const params = linkParams(location.search, location.hash);
 const sceneUrl = params.get("scene");

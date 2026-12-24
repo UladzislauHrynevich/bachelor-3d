@@ -109,7 +109,7 @@ def _reachable(url):
         return False
 
 
-# HTTP/2 prvé: cez QUIC (predvolené v cloudflared) tiekla z Colabu do SR jedna odpoveď len asi 115 kB/s,
+# HTTP/2 prvé: cez QUIC (predvolené v cloudflared) tiekli z Colabu do SR snímky len asi 115 kB/s,
 # snímka 1280×720 (135 kB) prišla za 1,4 s namiesto 0,35 s. Merané 24. 12. 2026, pozri docs/viewer.md.
 PROTOCOLS = ("http2", "quic")
 

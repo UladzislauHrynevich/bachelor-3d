@@ -53,7 +53,7 @@ export type RemoteFrame = {
 };
 
 const PAUSE_MS = 200; // no new pose for this long = the camera stood still
-export const MAX_IN_FLIGHT = 10; // a browser opens at most 6 connections to one HTTP/1.1 host
+export const MAX_IN_FLIGHT = 10; // enough for 30 FPS at a 330 ms round trip
 
 const samePose = (a: Pose, b: Pose) => a.x === b.x && a.y === b.y && a.z === b.z && a.yaw === b.yaw && a.pitch === b.pitch;
 
