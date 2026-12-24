@@ -12,6 +12,7 @@ from backend.database.models import ProcessingJob
 from backend.project_manager import get_project_directory
 from backend.services.project_service import get_project
 from backend.services import video_service
+from backend.services.report_service import build_report
 from backend.services.processing_service import (
     create_processing_job,
     claim_next_pending_job,
@@ -281,6 +282,31 @@ def download_processing_result(
         media_type="application/zip",
     )
 
+
+@router.get("/processing-jobs/{job_id}/report")
+def get_processing_report(
+    job_id: UUID,
+    db: Session = Depends(get_db),
+):
+    """Kvalita a náklady rekonštrukcie a miesta natáčania, ktoré COLMAP nezaradil."""
+    job = db.get(ProcessingJob, job_id)
+
+    if job is None:
+        raise HTTPException(status_code=404, detail="Processing job not found")
+
+    if job.status != "completed":
+        raise HTTPException(status_code=409, detail="Processing job is not completed")
+
+    project_directory = get_project_directory(job.project_id)
+    archive_path = project_directory / "result" / str(job.id) / "result.zip"
+
+    if not archive_path.is_file():
+        raise HTTPException(status_code=404, detail="Result archive not found")
+
+    try:
+        return build_report(project_directory, archive_path)
+    except BadZipFile:
+        raise HTTPException(status_code=422, detail="Result archive is not a valid ZIP")
 
 
 SCENE_NAME = "point_cloud.ply"
