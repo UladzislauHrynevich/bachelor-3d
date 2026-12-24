@@ -22,6 +22,19 @@ HEADERS = {"Authorization": f"Bearer {os.environ['WORKER_TOKEN']}"} if os.getenv
 PART_SIZE = 50 * 1024 * 1024
 
 
+def with_retry(action, what: str, attempts: int = 8):
+    """Opakuje pri výpadku spojenia alebo 5xx (spolu asi 5 minút, tunel sa medzitým obnoví). 4xx vyhodí hneď."""
+    for attempt in range(1, attempts + 1):
+        try:
+            return action()
+        except httpx.HTTPError as error:
+            status = getattr(getattr(error, "response", None), "status_code", 500)
+            if attempt == attempts or status < 500:
+                raise
+            print(f"{what}: {error!r}; retry {attempt}", flush=True)
+            time.sleep(min(60, 5 * 2 ** (attempt - 1)))
+
+
 def claim_job():
     response = httpx.post(
         f"{BACKEND_URL}/processing-jobs/claim",
@@ -37,6 +50,10 @@ def claim_job():
 
 
 def download_input(project_id: str, destination: Path):
+    with_retry(lambda: _download_input(project_id, destination), "input")
+
+
+def _download_input(project_id: str, destination: Path):
     # streamovanie na disk: celý ZIP sa nedrží v pamäti
     with httpx.stream(
         "GET",
@@ -61,53 +78,26 @@ def extract_input(archive: Path, destination: Path):
 
 
 def upload_result(job_id: str, archive_path: Path):
-    if archive_path.stat().st_size > PART_SIZE:
-        return upload_result_in_parts(job_id, archive_path)
-
-    with archive_path.open("rb") as archive:
-        response = httpx.post(
-            f"{BACKEND_URL}/processing-jobs/{job_id}/result",
-            files={
-                "archive": (
-                    archive_path.name,
-                    archive,
-                    "application/zip"
-                )
-            },
-            headers=HEADERS,
-            timeout=TRANSFER_TIMEOUT
-        )
-
-    response.raise_for_status()
-    return response.json()
-
-
-def upload_result_in_parts(job_id: str, archive_path: Path, attempts: int = 5):
-    """Veľký result.zip po častiach; pri výpadku tunela sa opakuje len jedna časť."""
+    """result.zip po častiach; pri výpadku tunela sa opakuje len jedna časť (aj malý archív: opakovanie je bezpečné)."""
     total = -(-archive_path.stat().st_size // PART_SIZE)
+
+    def send(index: int, chunk: bytes):
+        response = httpx.post(
+            f"{BACKEND_URL}/processing-jobs/{job_id}/result/parts",
+            params={"index": index, "total": total},
+            files={"part": (f"{index:05d}", chunk, "application/octet-stream")},
+            headers=HEADERS,
+            timeout=TRANSFER_TIMEOUT,
+        )
+        response.raise_for_status()
+        return response.json()
+
     with archive_path.open("rb") as archive:
         for index in range(total):
             chunk = archive.read(PART_SIZE)
-            for attempt in range(1, attempts + 1):
-                try:
-                    response = httpx.post(
-                        f"{BACKEND_URL}/processing-jobs/{job_id}/result/parts",
-                        params={"index": index, "total": total},
-                        files={"part": (f"{index:05d}", chunk, "application/octet-stream")},
-                        headers=HEADERS,
-                        timeout=TRANSFER_TIMEOUT,
-                    )
-                    response.raise_for_status()
-                    break
-                except httpx.HTTPError as error:
-                    # 4xx sa opakovaním nezmení (zlý token, úloha nie je v processing)
-                    status = getattr(getattr(error, "response", None), "status_code", 500)
-                    if attempt == attempts or status < 500:
-                        raise
-                    print(f"part {index + 1}/{total}: {error}; retry {attempt}")
-                    time.sleep(5 * attempt)
+            result = with_retry(lambda: send(index, chunk), f"part {index + 1}/{total}")
             print(f"part {index + 1}/{total} uploaded", flush=True)
-    return response.json()
+    return result
 
 
 def process_next_job():
@@ -200,13 +190,26 @@ def update_job_status(job_id: str, status: str):
     if status not in {"complete", "fail"}:
         raise ValueError(f"Unsupported status action: {status}")
 
-    response = httpx.post(
-        f"{BACKEND_URL}/processing-jobs/{job_id}/{status}",
-        headers=HEADERS,
-        timeout=30.0,
-    )
-    response.raise_for_status()
-    return response.json()
+    def send():
+        response = httpx.post(
+            f"{BACKEND_URL}/processing-jobs/{job_id}/{status}",
+            headers=HEADERS,
+            timeout=30.0,
+        )
+        response.raise_for_status()
+        return response.json()
+
+    try:
+        return with_retry(send, status)
+    except httpx.HTTPStatusError as error:
+        # odpoveď na prvý pokus sa mohla stratiť: ak je stav už zapísaný, 409 nie je chyba
+        if error.response.status_code != 409:
+            raise
+        current = httpx.get(f"{BACKEND_URL}/processing-jobs/{job_id}", headers=HEADERS, timeout=30.0)
+        current.raise_for_status()
+        if current.json()["status"] != {"complete": "completed", "fail": "failed"}[status]:
+            raise
+        return current.json()
 
 
 if __name__ == "__main__":

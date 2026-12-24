@@ -5,6 +5,8 @@ import { Recorder, type Pose, type SummaryKey } from "./metrics";
 import { routePose, routeSeconds, shiftLeft, novelty, type Route } from "./route";
 import { RemoteView, orbitPose, type Orbit, type RenderParams } from "./remote";
 import { rollScene } from "./tilt";
+import { twoFingers, type Point } from "./touch";
+import { linkParams } from "./link";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const view = $("view"), status = $("status"), edit = $<HTMLFieldSetElement>("edit"), hud = $("hud");
@@ -78,11 +80,22 @@ function showPose() {
 }
 
 // listeners on #view, not the WebGL canvas: in server mode the canvas is hidden under the JPEG canvas
-view.addEventListener("pointerdown", (e) => view.setPointerCapture(e.pointerId));
+const pointers = new Map<number, Point>();
+view.addEventListener("pointerdown", (e) => { view.setPointerCapture(e.pointerId); pointers.set(e.pointerId, { x: e.clientX, y: e.clientY }); });
+for (const type of ["pointerup", "pointercancel"] as const) view.addEventListener(type, (e) => pointers.delete(e.pointerId));
 view.addEventListener("pointermove", (e) => {
-  if (!view.hasPointerCapture(e.pointerId)) return;
-  pose.yaw -= e.movementX * 0.2;
-  pose.pitch -= e.movementY * 0.2;
+  const last = pointers.get(e.pointerId);
+  if (!last) return;
+  const now = { x: e.clientX, y: e.clientY };
+  const other = [...pointers].find(([id]) => id !== e.pointerId)?.[1];
+  if (other) { // two fingers: apart = forward, sliding together = sideways and up/down
+    const g = twoFingers(last, now, other);
+    step(g.forward * speed / 100, g.right * speed / 100, g.up * speed / 100); // 100 px = one second of WASD
+  } else {
+    pose.yaw -= (now.x - last.x) * 0.2;
+    pose.pitch -= (now.y - last.y) * 0.2;
+  }
+  pointers.set(e.pointerId, now);
   noteInput(e);
 });
 addEventListener("keydown", (e) => {
@@ -137,10 +150,16 @@ function move(dtSec: number) {
   const r = (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0);
   const u = (keys.has("KeyE") ? 1 : 0) - (keys.has("KeyQ") ? 1 : 0);
   if (!f && !r && !u) return;
-  const yaw = THREE.MathUtils.degToRad(pose.yaw), step = speed * dtSec * (keys.has("ShiftLeft") ? 4 : 1);
-  pose.x += (-Math.sin(yaw) * f + Math.cos(yaw) * r) * step;
-  pose.z += (-Math.cos(yaw) * f - Math.sin(yaw) * r) * step;
-  pose.y += u * step;
+  const d = speed * dtSec * (keys.has("ShiftLeft") ? 4 : 1);
+  step(f * d, r * d, u * d);
+}
+
+/** Moves the camera relative to its heading, in world units. */
+function step(forward: number, right: number, up: number) {
+  const yaw = THREE.MathUtils.degToRad(pose.yaw);
+  pose.x += -Math.sin(yaw) * forward + Math.cos(yaw) * right;
+  pose.z += -Math.cos(yaw) * forward - Math.sin(yaw) * right;
+  pose.y += up;
 }
 
 // ---- render loop + measurements ----
@@ -154,6 +173,7 @@ function resize() {
 }
 addEventListener("resize", resize);
 resize();
+$("panel-toggle").onclick = () => { document.body.classList.toggle("panel-open"); resize(); }; // button visible on narrow screens only
 applyPose();
 
 // ---- server rendering (gpu/render_server.py) ----
@@ -473,7 +493,8 @@ view.ondrop = (e) => {
 };
 
 // ?scene=<url> · ?render=<render-server url>&token=<token> (switches to server mode) · ?pose=x,y,z,yaw,pitch · ?speed=<units per second>
-const params = new URLSearchParams(location.search);
+// The same parameters work after #: the browser does not send that part to the host of the page, so the token stays private.
+const params = linkParams(location.search, location.hash);
 const sceneUrl = params.get("scene");
 if (sceneUrl) loadUrl(sceneUrl).catch((err) => (status.textContent = `Ошибка: ${err.message}`));
 const p0 = params.get("pose")?.split(",").map(Number);

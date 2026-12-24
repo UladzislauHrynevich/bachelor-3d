@@ -7,7 +7,14 @@
   <style>
     body { margin: 0; font: 13px system-ui, sans-serif; background: #111; color: #ddd; display: flex; height: 100vh; overflow: hidden; }
     #panel { width: 270px; padding: 12px; background: #1b1b1b; overflow-y: auto; box-sizing: border-box; }
-    #view { flex: 1; position: relative; }
+    #view { flex: 1; position: relative; min-width: 0; touch-action: none; }
+    #panel-toggle { display: none; position: fixed; right: 8px; bottom: 8px; z-index: 2; padding: 10px 14px; }
+    @media (max-width: 700px), (max-height: 500px) { /* phone: the panel opens over the scene */
+      body { height: 100dvh; }
+      #panel { display: none; position: fixed; inset: 0 auto 0 0; z-index: 1; }
+      .panel-open #panel { display: block; }
+      #panel-toggle { display: block; }
+    }
     canvas { display: block; }
     h1 { font-size: 15px; margin: 0 0 10px; }
     fieldset { border: 1px solid #333; margin: 10px 0; padding: 8px; }
@@ -38,7 +45,7 @@
       <label>yaw° <input type="number" id="pose-yaw" step="1" /></label>
       <label>pitch° <input type="number" id="pose-pitch" step="1" /></label>
       <label>скорость, ед./с <input type="number" id="speed" min="0" step="any" /></label>
-      <small>WASD — движение, Q/E — вниз/вверх, Shift — быстрее, +/− — скорость, мышь с зажатой кнопкой — поворот</small>
+      <small>WASD — движение, Q/E — вниз/вверх, Shift — быстрее, +/− — скорость, мышь с зажатой кнопкой — поворот. На телефоне: один палец — поворот, два — движение (развести — вперёд)</small>
       <button id="tilt-reset" class="secondary">Сбросить наклон</button>
       <small>Z / C — выровнять горизонт (Shift — быстрее). Выровняй один вид, повернись на 90° и выровняй ещё раз. Наклон запоминается для файла; только режим «клиент».</small>
     </fieldset>
@@ -49,7 +56,7 @@
       <label>токен <input type="text" id="srv-token" /></label>
       <label>JPEG q <input type="range" id="srv-q" min="30" max="95" step="5" value="80" /></label>
       <label>размер <select id="srv-scale"><option value="1">100 %</option><option value="0.75">75 %</option><option value="0.5" selected>50 %</option><option value="0.25">25 %</option></select></label>
-      <small>Сервер: python gpu/render_server.py … --tunnel; URL и токен он печатает при старте. Размер — доля окна, отправляемая на сервер.</small>
+      <small>Сервер: python gpu/render_server.py … --tunnel; ссылку на вьюер он печатает при старте. Размер — доля окна, отправляемая на сервер.</small>
     </fieldset>
     <fieldset>
       <legend>Замеры</legend>
@@ -71,6 +78,7 @@
     </fieldset>
     <div id="status">Перетащи файл в окно или выбери выше.</div>
   </div>
+  <button id="panel-toggle">Меню</button>
   <div id="view"><canvas id="remote" hidden></canvas><div id="hud"></div><div id="drop">Перетащи .ply / .splat / .spz сюда</div></div>
   <script type="module" src="/src/main.ts"></script>
 </body>

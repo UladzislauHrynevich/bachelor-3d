@@ -19,13 +19,19 @@ import argparse
 import io
 import math
 import os
-import re
 import secrets
-import subprocess
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from pathlib import Path
+from urllib.parse import parse_qs, urlencode, urlparse
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # spúšťa sa aj ako skript
+from gpu.tunnel import QuickTunnel  # noqa: E402
+
+# verejná stránka viewera (.github/workflows/viewer-pages.yml); neobsahuje žiadnu scénu
+VIEWER_URL = "https://uladzislauhrynevich.github.io/bachelor-3d"
 
 MAX_W, MAX_H = 1920, 1080
 
@@ -200,21 +206,15 @@ def make_handler(renderer, token):
     return Handler
 
 
-def start_tunnel(port):
-    """Cloudflare quick tunnel (bez účtu); vráti verejnú https adresu."""
-    binary = "/kaggle/temp/cloudflared" if os.path.isdir("/kaggle") else "/tmp/cloudflared"
-    if not os.path.exists(binary):
-        subprocess.run(["wget", "-q", "-O", binary,
-                        "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64"], check=True)
-        subprocess.run(["chmod", "+x", binary], check=True)
-    proc = subprocess.Popen([binary, "tunnel", "--no-autoupdate", "--url", f"http://localhost:{port}"],
-                            stderr=subprocess.PIPE, text=True)
-    for line in proc.stderr:
-        m = re.search(r"https://[a-z0-9-]+\.trycloudflare\.com", line)
-        if m:
-            threading.Thread(target=lambda: [None for _ in proc.stderr], daemon=True).start()  # ďalej čítať, aby sa pipe nezaplnila
-            return m.group(0)
-    raise RuntimeError("cloudflared nevrátil adresu tunela")
+def viewer_link(viewer, base, token):
+    """Odkaz, ktorý otvorí viewer rovno v serverovom režime. Adresa a token sú za #, takže sa neposielajú hostingu viewera."""
+    return f"{viewer.rstrip('/')}/#{urlencode({'render': base, 'token': token})}"
+
+
+def announce(base, token, viewer):
+    print(f"\nSERVER: {base}\nTOKEN:  {token}\ntest:   {base}/render?token={token}&x=0&y=0&z=5&yaw=0&pitch=0"
+          f"\n\nVIEWER (aj z telefónu): {viewer_link(viewer, base, token)}"
+          f"\nviewer na počítači:     {viewer_link('http://localhost:5173', base, token)}\n", flush=True)
 
 
 def scene_url(backend, job_id):
@@ -239,6 +239,7 @@ def main():
     ap.add_argument("--backend", default="http://127.0.0.1:8000", help="adresa FastAPI backendu pre --job")
     ap.add_argument("--port", type=int, default=8765, help="predvolene 8765, aby nekolidoval s backendom na 8000")
     ap.add_argument("--tunnel", action="store_true", help="zverejniť cez Cloudflare quick tunnel")
+    ap.add_argument("--viewer", default=VIEWER_URL, help="adresa viewera pre vypísaný odkaz")
     args = ap.parse_args()
     if bool(args.ply) == bool(args.job):
         ap.error("zadaj buď cestu k .ply, alebo --job")
@@ -255,9 +256,18 @@ def main():
 
     token = secrets.token_urlsafe(16)
     server = ThreadingHTTPServer(("0.0.0.0", args.port), make_handler(renderer, token))
-    base = start_tunnel(args.port) if args.tunnel else f"http://localhost:{args.port}"
-    print(f"\nSERVER: {base}\nTOKEN:  {token}\ntest:   {base}/render?token={token}&x=0&y=0&z=5&yaw=0&pitch=0\n", flush=True)
-    server.serve_forever()
+    if not args.tunnel:
+        announce(f"http://localhost:{args.port}", token, args.viewer)
+        return server.serve_forever()
+    # server musí bežať už pred tunelom: adresa sa vypíše až po overení /health cez internet
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    tunnel = QuickTunnel(args.port, "/health")
+    try:
+        announce(tunnel.start(), token, args.viewer)
+        tunnel.watch(lambda url: announce(url, token, args.viewer))
+        threading.Event().wait()
+    finally:
+        tunnel.stop()
 
 
 if __name__ == "__main__":
