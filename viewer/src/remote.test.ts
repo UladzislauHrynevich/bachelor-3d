@@ -47,5 +47,29 @@ await at(3, 3048);
 assert.deepEqual(frames.map((f) => [f.pose.x, f.inputAt, f.poseSetAt, f.afterPause]),
   [[0, 990, 1000, false], [1, null, 1016, false], [2, 3010, 3016, true], [3, null, 3048, false]]);
 assert.deepEqual([frames[0].width, frames[0].height], [640, 360]);
+// several requests in flight: overlapping, a late frame is dropped, its input is counted with the newer frame
+const answers: ((ok: boolean) => void)[] = [];
+g.fetch = () => new Promise((res, rej) => answers.push((ok) => (ok ? res(new Response(new Blob(["jpeg"]))) : rej(new Error("net")))));
+frames.length = 0;
+rv.invalidate();
+rv.limit = 3;
+const settle = () => new Promise((r) => setTimeout(r, 5));
+await at(10, 5000, 4990); await at(11, 5016, 5010); await at(12, 5032); await at(13, 5048, 5045);
+assert.equal(answers.length, 3); // the 4th waits for a free place
+answers[1](true); await settle(); // 11 overtakes 10
+answers[0](true); await settle();
+assert.deepEqual(frames.map((f) => [f.pose.x, f.inputAt, f.inFlight]), [[11, 4990, 3]]);
+assert.equal(rv.dropped, 1);
+await at(14, 5064); // the newest pose is sent, 13 is skipped; its input and waiting time stay
+answers[3](true); await settle();
+assert.deepEqual([frames[1].pose.x, frames[1].inputAt, frames[1].poseSetAt], [14, 5045, 5048]);
+answers[2](false); await settle(); // an outdated request fails: nobody cares
+assert.equal(rv.lastError, "");
+await at(15, 5080);
+rv.invalidate(); // e.g. another server: the old answer must not be drawn
+answers[4](true); await settle();
+assert.equal(frames.length, 2);
+await at(16, 5096); answers[5](false); await settle();
+assert.equal(rv.lastError, "net");
 console.log("remote.ts: ok");
 import "./route.test.ts"; // part of npm test

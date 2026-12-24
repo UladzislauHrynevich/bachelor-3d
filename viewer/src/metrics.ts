@@ -12,6 +12,7 @@ export type RemoteSample = {
   readback: number | null; // X-Readback-Ms: GPU → CPU copy
   encode: number | null; // X-Encode-Ms: JPEG encoding
   bytes: number; // JPEG size
+  inFlight: number; // allowed simultaneous requests
 };
 
 export type FrameSample = {
@@ -30,7 +31,7 @@ export type FrameSample = {
 export type SummaryKey = "dt" | "cpu" | "inputLatency" | "poseLatency" | "rtt" | "net" | "server" | "gpuRender";
 
 const COLUMNS = "frame,mode,t_ms,dt_ms,cpu_render_ms,input_latency_ms,x,y,z,yaw_deg,pitch_deg,splats," +
-  "pose_latency_ms,rtt_ms,net_ms,server_ms,gpu_render_ms,readback_ms,encode_ms,jpeg_bytes,width,height";
+  "pose_latency_ms,rtt_ms,net_ms,server_ms,gpu_render_ms,readback_ms,encode_ms,jpeg_bytes,width,height,in_flight";
 
 export class Recorder {
   samples: FrameSample[] = [];
@@ -41,7 +42,7 @@ export class Recorder {
     const rows = this.samples.map((s, i) => {
       const r = s.remote;
       return [i, s.mode ?? "client", s.t, s.dt, s.cpu, s.inputLatency, s.pose.x, s.pose.y, s.pose.z, s.pose.yaw, s.pose.pitch, s.splats,
-        r?.poseLatency, r?.rtt, r?.net, r?.server, r?.gpuRender, r?.readback, r?.encode, r?.bytes, s.width, s.height]
+        r?.poseLatency, r?.rtt, r?.net, r?.server, r?.gpuRender, r?.readback, r?.encode, r?.bytes, s.width, s.height, r?.inFlight]
         .map((v) => (typeof v === "number" ? +v.toFixed(3) : v ?? "")).join(",");
     });
     return [COLUMNS, ...rows].join("\n") + "\n";

@@ -48,20 +48,29 @@ export type RemoteFrame = {
   height: number;
   bytes: number;
   timings: ServerTimings;
+  inFlight: number; // limit of simultaneous requests this frame was recorded with
 };
 
-const PAUSE_MS = 200; // no new pose for this long while the server is free = the camera stood still
+const PAUSE_MS = 200; // no new pose for this long = the camera stood still
+export const MAX_IN_FLIGHT = 6; // a browser opens at most 6 connections to one HTTP/1.1 host
 
 const samePose = (a: Pose, b: Pose) => a.x === b.x && a.y === b.y && a.z === b.z && a.yaw === b.yaw && a.pitch === b.pitch;
 
-/** Keeps at most one request in flight and always renders the newest pose (older poses are skipped, not queued). */
+/** Keeps up to `limit` requests in flight and always asks for the newest pose (poses in between are skipped, not queued).
+ *  With one request the frame rate cannot exceed 1/RTT; several overlap the waiting on the network.
+ *  Answers may arrive out of order: a frame older than the one on screen is dropped. */
 export class RemoteView {
-  private busy = false;
+  limit = 1;
+  dropped = 0; // frames that arrived after a newer one
+  private busy = 0;
+  private seq = 0; // number of the last request
+  private drawnSeq = 0; // number of the newest drawn frame
+  private inputs = new Map<number, number>(); // request → oldest input folded into its pose and not yet seen on screen
   private lastSent: Pose | null = null;
   private poseSetAt = 0;
   private inputAt: number | null = null;
   private retryAt = 0;
-  private idleSince: number | null = null; // when the current pose turned out to be already rendered
+  private idleSince: number | null = null; // when the camera stopped
   lastError = "";
   onFrame: (f: RemoteFrame) => void = () => {};
 
@@ -73,25 +82,33 @@ export class RemoteView {
       // nothing to render: an input that did not move the camera (e.g. Z in server mode) must not be charged to a later frame
       this.inputAt = null;
       this.poseSetAt = 0;
-      if (!this.busy) this.idleSince ??= now;
+      this.idleSince ??= now;
       return;
     }
     if (inputAt !== null && this.inputAt === null) this.inputAt = inputAt;
     if (now < this.retryAt) return; // back off after an error instead of hammering the server
-    if (this.busy) { if (!this.poseSetAt) this.poseSetAt = now; return; }
+    if (this.busy >= this.limit) { if (!this.poseSetAt) this.poseSetAt = now; return; }
     const afterPause = this.idleSince !== null && now - this.idleSince >= PAUSE_MS;
     this.idleSince = null;
     this.send({ ...pose }, p, this.poseSetAt || now, afterPause);
   }
 
-  /** Forget the last pose so the next tick re-renders (e.g. after a resize or a new URL). */
-  invalidate() { this.lastSent = null; }
+  /** Forget the last pose so the next tick re-renders (e.g. after a resize or a new URL); requests in flight are not drawn. */
+  invalidate() { this.lastSent = null; this.drawnSeq = this.seq; this.inputs.clear(); }
+
+  /** Oldest input shown by frame `seq`: its own or one of a skipped older frame. */
+  private takeInput(seq: number): number | null {
+    let oldest: number | null = null;
+    for (const [k, t] of this.inputs) if (k <= seq) { oldest = Math.min(oldest ?? t, t); this.inputs.delete(k); }
+    return oldest;
+  }
 
   private async send(pose: Pose, p: RenderParams, poseSetAt: number, afterPause: boolean) {
-    this.busy = true;
+    const seq = ++this.seq, inFlight = this.limit;
+    this.busy++;
     this.lastSent = pose;
     this.poseSetAt = 0;
-    const inputAt = this.inputAt;
+    if (this.inputAt !== null) this.inputs.set(seq, this.inputAt);
     this.inputAt = null;
     const sentAt = performance.now();
     try {
@@ -99,7 +116,10 @@ export class RemoteView {
       if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
       const blob = await res.blob();
       const receivedAt = performance.now();
+      if (seq <= this.drawnSeq) { this.dropped++; return; }
       const bmp = await createImageBitmap(blob);
+      if (seq <= this.drawnSeq) { this.dropped++; bmp.close(); return; } // a newer frame was drawn during decoding
+      this.drawnSeq = seq;
       if (this.canvas.width !== bmp.width || this.canvas.height !== bmp.height) {
         this.canvas.width = bmp.width; this.canvas.height = bmp.height;
       }
@@ -108,13 +128,16 @@ export class RemoteView {
       bmp.close();
       const drawnAt = performance.now();
       this.lastError = "";
-      this.onFrame({ pose, sentAt, poseSetAt, inputAt, receivedAt, drawnAt, afterPause, width, height, bytes: blob.size, timings: parseTimings((k) => res.headers.get(k)) });
+      this.onFrame({ pose, sentAt, poseSetAt, inputAt: this.takeInput(seq), receivedAt, drawnAt, afterPause, width, height, bytes: blob.size,
+        timings: parseTimings((k) => res.headers.get(k)), inFlight });
     } catch (e) {
+      if (seq <= this.drawnSeq) return; // a newer frame is already on screen
       this.lastError = (e as Error).message;
+      this.inputs.delete(seq);
       this.lastSent = null; // retry, but not before a second has passed
       this.retryAt = performance.now() + 1000;
     } finally {
-      this.busy = false;
+      this.busy--;
     }
   }
 }
