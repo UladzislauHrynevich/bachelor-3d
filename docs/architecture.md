@@ -413,14 +413,17 @@ GET /videos/recommended-frame-count?duration_s=<seconds>
 ```
 
 Recommended number (`recommend_frame_count`): one frame per second, at least
-130 and at most 300. A video shorter than 130 s is sampled more densely, but at
+200 and at most 300. A video shorter than 200 s is sampled more densely, but at
 most 3 frames per second. This is a rule of thumb, not a computed optimum:
 
 - one frame per second is how both room videos were processed;
-- 130 frames leave about 100 for training (87 % of the room frames were placed
-  by COLMAP, every 8th of them is a test view). On South Building no significant
-  loss was found between 112 and 100 images, 50 were significantly worse. In the
-  room 100 frames already lost quality, so the lower limit is only a minimum;
+- 200 frames leave about 150 for training (87 % of the room frames were placed
+  by COLMAP, every 8th of them is a test view). In the room (series Y, best
+  setting, two seeds) 150 training images were 1.1 dB worse than all 228 and 100
+  images 3.1 dB worse. On South Building no significant loss was found between
+  112 and 100 images, 50 were significantly worse;
+- series Y took the poses from the full reconstruction, so COLMAP on fewer
+  frames was not tested;
 - more than 300 frames were not tested, and the time of exhaustive matching
   grows with the square of the number of frames;
 - 3 frames per second is an estimate, not a measurement.

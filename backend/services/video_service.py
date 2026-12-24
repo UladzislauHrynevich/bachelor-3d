@@ -32,15 +32,17 @@ MAX_FRAME_COUNT = 2000
 MAX_VIDEO_SIZE = 2 * 1024 ** 3  # 2 GB
 
 # SK: Odporúčaný počet snímok je orientačné pravidlo, nie vypočítané optimum. Obe videá izby boli spracované s jednou
-# snímkou za sekundu. Na South Building sa do 100 trénovacích snímok nenašla významná strata, 50 snímok bolo horších. Zo
-# 130 snímok ostane na tréning asi 100: COLMAP zaradil 87 % snímok izby a každá ôsma z nich je testovací pohľad. Nad 300
-# snímok sa nič nemeralo a čas úplného párovania rastie so štvorcom ich počtu.
+# snímkou za sekundu. Z 200 snímok ostane na tréning asi 150: COLMAP zaradil 87 % snímok izby a každá ôsma z nich je
+# testovací pohľad. V izbe bolo 150 trénovacích snímok o 1,1 dB horších než všetkých 228 a 100 snímok o 3,1 dB (séria
+# Y); na South Building sa do 100 snímok významná strata nenašla. Nad 300 snímok sa nič nemeralo a čas úplného párovania
+# rastie so štvorcom ich počtu.
 # EN: Recommended number of frames: a rule of thumb, not a computed optimum. One frame per second is how both room
-# videos were processed. On South Building no significant loss was found down to 100 training images, 50 were worse.
-# About 130 extracted frames leave 100 for training: COLMAP placed 87 % of the room frames and every 8th of them is a
-# test view. Above 300 frames nothing was measured and the time of exhaustive matching grows with the square.
+# videos were processed. About 200 extracted frames leave 150 for training: COLMAP placed 87 % of the room frames and
+# every 8th of them is a test view. In the room 150 training images were 1.1 dB worse than all 228, and 100 images 3.1
+# dB worse (series Y); on South Building no significant loss was found down to 100. Above 300 frames nothing was
+# measured and the time of exhaustive matching grows with the square.
 RECOMMENDED_FRAMES_PER_SECOND = 1
-RECOMMENDED_MIN = 130
+RECOMMENDED_MIN = 200
 RECOMMENDED_MAX = 300
 # SK: hustejší výber z krátkeho videa dá takmer rovnaké susedné snímky (odhad)
 # EN: denser sampling of a short video gives nearly identical neighbours (estimate)
