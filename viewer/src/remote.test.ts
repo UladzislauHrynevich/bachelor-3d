@@ -52,7 +52,7 @@ const answers: ((ok: boolean) => void)[] = [];
 g.fetch = () => new Promise((res, rej) => answers.push((ok) => (ok ? res(new Response(new Blob(["jpeg"]))) : rej(new Error("net")))));
 frames.length = 0;
 rv.invalidate();
-rv.limit = 3;
+rv.fixedLimit = 3;
 const settle = () => new Promise((r) => setTimeout(r, 5));
 await at(10, 5000, 4990); await at(11, 5016, 5010); await at(12, 5032); await at(13, 5048, 5045);
 assert.equal(answers.length, 3); // the 4th waits for a free place

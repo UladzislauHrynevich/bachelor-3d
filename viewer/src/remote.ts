@@ -2,6 +2,7 @@
 // Pure helpers (renderUrl, orbitPose, parseTimings) have no DOM dependencies and are tested in remote.test.ts.
 
 import type { Pose } from "./metrics";
+import { InFlightControl } from "./inflight";
 
 export type RenderParams = { w: number; h: number; fov: number; q: number };
 
@@ -60,7 +61,9 @@ const samePose = (a: Pose, b: Pose) => a.x === b.x && a.y === b.y && a.z === b.z
  *  With one request the frame rate cannot exceed 1/RTT; several overlap the waiting on the network.
  *  Answers may arrive out of order: a frame older than the one on screen is dropped. */
 export class RemoteView {
-  limit = 1;
+  fixedLimit: number | null = null; // null: chosen by the measured RTT
+  private control = new InFlightControl(MAX_IN_FLIGHT);
+  private full = false; // the limit held back a pose since the last answer
   dropped = 0; // frames that arrived after a newer one
   private busy = 0;
   private seq = 0; // number of the last request
@@ -76,6 +79,8 @@ export class RemoteView {
 
   constructor(private canvas: HTMLCanvasElement, public base: string, public token: string) {}
 
+  get limit() { return this.fixedLimit ?? this.control.limit; }
+
   /** Called every animation frame with the current pose. */
   tick(pose: Pose, p: RenderParams, now: number, inputAt: number | null) {
     if (this.lastSent && samePose(this.lastSent, pose)) {
@@ -87,14 +92,14 @@ export class RemoteView {
     }
     if (inputAt !== null && this.inputAt === null) this.inputAt = inputAt;
     if (now < this.retryAt) return; // back off after an error instead of hammering the server
-    if (this.busy >= this.limit) { if (!this.poseSetAt) this.poseSetAt = now; return; }
+    if (this.busy >= this.limit) { this.full = true; if (!this.poseSetAt) this.poseSetAt = now; return; }
     const afterPause = this.idleSince !== null && now - this.idleSince >= PAUSE_MS;
     this.idleSince = null;
     this.send({ ...pose }, p, this.poseSetAt || now, afterPause);
   }
 
   /** Forget the last pose so the next tick re-renders (e.g. after a resize or a new URL); requests in flight are not drawn. */
-  invalidate() { this.lastSent = null; this.drawnSeq = this.seq; this.inputs.clear(); }
+  invalidate() { this.lastSent = null; this.drawnSeq = this.seq; this.inputs.clear(); this.control.reset(); }
 
   /** Oldest input shown by frame `seq`: its own or one of a skipped older frame. */
   private takeInput(seq: number): number | null {
@@ -116,6 +121,8 @@ export class RemoteView {
       if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
       const blob = await res.blob();
       const receivedAt = performance.now();
+      this.control.add(receivedAt - sentAt, this.full);
+      this.full = false;
       if (seq <= this.drawnSeq) { this.dropped++; return; }
       const bmp = await createImageBitmap(blob);
       if (seq <= this.drawnSeq) { this.dropped++; bmp.close(); return; } // a newer frame was drawn during decoding
@@ -134,6 +141,7 @@ export class RemoteView {
       if (seq <= this.drawnSeq) return; // a newer frame is already on screen
       this.lastError = (e as Error).message;
       this.inputs.delete(seq);
+      this.control.reset();
       this.lastSent = null; // retry, but not before a second has passed
       this.retryAt = performance.now() + 1000;
     } finally {

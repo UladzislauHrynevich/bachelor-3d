@@ -197,7 +197,8 @@ function setMode(m: string) {
   renderer.domElement.style.visibility = serverMode ? "hidden" : "visible";
   remote.base = srvUrl.value.trim();
   remote.token = srvToken.value.trim();
-  remote.limit = Math.min(MAX_IN_FLIGHT, Math.max(1, Math.round(Number(srvInFlight.value)) || 1));
+  const n = Math.round(Number(srvInFlight.value)); // "auto" → NaN
+  remote.fixedLimit = n >= 1 ? Math.min(MAX_IN_FLIGHT, n) : null;
   remote.invalidate();
   lastDrawn = 0;
   if (serverMode && !remote.base) status.textContent = "Серверный режим: укажи адрес render-сервера и токен.";
@@ -339,7 +340,7 @@ renderer.setAnimationLoop((now: number) => {
     const rec = recording ? ` · REC ${recorder.samples.length}` : "";
     const f = (v: number | null) => (v === null ? "—" : v.toFixed(1));
     hud.textContent = serverMode
-      ? `SERVER ${fps} FPS · RTT ${hudRtt.toFixed(0)} ms (сеть ${f(hudNet)}, GPU ${f(hudGpu)}) · input→кадр ${hudLatency.toFixed(0)} ms${remote.lastError ? " · ОШИБКА: " + remote.lastError.slice(0, 60) : ""}${rec}`
+      ? `SERVER ${fps} FPS · RTT ${hudRtt.toFixed(0)} ms (сеть ${f(hudNet)}, GPU ${f(hudGpu)}) · input→кадр ${hudLatency.toFixed(0)} ms · запросов ${remote.limit}${remote.lastError ? " · ОШИБКА: " + remote.lastError.slice(0, 60) : ""}${rec}`
       : `CLIENT ${fps} FPS · CPU ${(hudCpu / Math.max(1, hudFrames)).toFixed(1)} ms · input→frame ${hudLatency.toFixed(1)} ms${onFilmedScene() ? ` · до камеры съёмки ${novelty(filmed!, filePose()).toFixed(2)}` : ""}${rec}`;
     hudFrames = 0; hudCpu = 0; hudStart = now;
     showPose();
@@ -493,7 +494,7 @@ view.ondrop = (e) => {
   if (f) load(f).catch((err) => (status.textContent = `Ошибка: ${err.message}`));
 };
 
-// ?scene=<url> · ?render=<render-server url>&token=<token> (switches to server mode) · ?pose=x,y,z,yaw,pitch · ?speed=<units per second> · ?inflight=1…6
+// ?scene=<url> · ?render=<render-server url>&token=<token> (switches to server mode) · ?pose=x,y,z,yaw,pitch · ?speed=<units per second> · ?inflight=1…6|auto
 // The same parameters work after #: the browser does not send that part to the host of the page, so the token stays private.
 const params = linkParams(location.search, location.hash);
 const sceneUrl = params.get("scene");
