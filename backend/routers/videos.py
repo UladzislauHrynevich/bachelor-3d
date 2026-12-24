@@ -66,7 +66,9 @@ def upload_video(
 def get_recommended_frame_count(
     duration_s: Annotated[float, Query(gt=0, allow_inf_nan=False)],
 ):
-    """Recommendation for a video of this length, before it is uploaded."""
+    """SK: Odporúčanie pre video tejto dĺžky ešte pred nahraním.
+
+    EN: Recommendation for a video of this length, before it is uploaded."""
     return video_service.recommend_frame_count(duration_s)
 
 

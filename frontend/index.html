@@ -424,7 +424,8 @@ function videoDuration(file) {
   });
 }
 
-// The server applies the rule. If the browser cannot read the format, the number is known after the upload.
+// SK: Pravidlo počíta server. Ak prehliadač formát neprečíta, počet bude známy až po nahraní.
+// EN: The server applies the rule. If the browser cannot read the format, the number is known after the upload.
 async function showRecommendation() {
   const file = $("video-file").files[0];
   $("frame-recommended").textContent = "";
@@ -435,7 +436,7 @@ async function showRecommendation() {
   if (seconds) {
     try {
       r = await api("GET", `/videos/recommended-frame-count?duration_s=${seconds}`);
-    } catch { /* the server will set the number on upload */ }
+    } catch { /* počet určí server pri nahraní / the server will set the number on upload */ }
   }
   if ($("video-file").files[0] !== file) return;
   if (!r) {

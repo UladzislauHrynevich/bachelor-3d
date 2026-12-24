@@ -31,16 +31,19 @@ MIN_FRAME_COUNT = 10
 MAX_FRAME_COUNT = 2000
 MAX_VIDEO_SIZE = 2 * 1024 ** 3  # 2 GB
 
-# Recommended number of frames: a rule of thumb, not a computed optimum.
-# One frame per second is how both room videos were processed. On South Building
-# no significant loss was found down to 100 training images, 50 were worse.
-# About 130 extracted frames leave 100 for training: COLMAP placed 87 % of the
-# room frames and every 8th of them is a test view. Above 300 frames nothing was
-# measured and the time of exhaustive matching grows with the square.
+# SK: Odporúčaný počet snímok je orientačné pravidlo, nie vypočítané optimum. Obe videá izby boli spracované s jednou
+# snímkou za sekundu. Na South Building sa do 100 trénovacích snímok nenašla významná strata, 50 snímok bolo horších. Zo
+# 130 snímok ostane na tréning asi 100: COLMAP zaradil 87 % snímok izby a každá ôsma z nich je testovací pohľad. Nad 300
+# snímok sa nič nemeralo a čas úplného párovania rastie so štvorcom ich počtu.
+# EN: Recommended number of frames: a rule of thumb, not a computed optimum. One frame per second is how both room
+# videos were processed. On South Building no significant loss was found down to 100 training images, 50 were worse.
+# About 130 extracted frames leave 100 for training: COLMAP placed 87 % of the room frames and every 8th of them is a
+# test view. Above 300 frames nothing was measured and the time of exhaustive matching grows with the square.
 RECOMMENDED_FRAMES_PER_SECOND = 1
 RECOMMENDED_MIN = 130
 RECOMMENDED_MAX = 300
-# denser sampling of a short video gives nearly identical neighbours (estimate)
+# SK: hustejší výber z krátkeho videa dá takmer rovnaké susedné snímky (odhad)
+# EN: denser sampling of a short video gives nearly identical neighbours (estimate)
 MAX_FRAMES_PER_SECOND = 3
 
 CHUNK_SIZE = 1024 * 1024  # 1 MB
@@ -118,10 +121,16 @@ def update_video_metadata(project_id, video_id, **fields) -> dict:
     return metadata
 
 
-# ---------------------------------------------------------------- recommendation
+# ---------------------------------------------------------------- odporúčanie / recommendation
 
 def recommend_frame_count(duration_s: float | None) -> dict:
-    """Recommended number of frames for a video of the given length.
+    """SK: Odporúčaný počet snímok pre video danej dĺžky.
+
+    basis hovorí, ktorá časť pravidla rozhodla: standard (jedna snímka za sekundu), raised (krátke video, hustejší
+    výber), too_short (aj tak menej než RECOMMENDED_MIN), capped (dlhé video), unknown_duration (použije sa
+    RECOMMENDED_MAX).
+
+    EN: Recommended number of frames for a video of the given length.
 
     basis says which part of the rule decided:
     standard (one frame per second), raised (short video, sampled more densely),
@@ -246,7 +255,10 @@ def probe_video(path: Path) -> dict:
 
 def register_video(project_id, video_id, upload_file,
                    requested_frame_count: int | None = None) -> dict:
-    """Save the uploaded video, probe it and write video.json (status
+    """SK: Uloží nahrané video, zistí jeho vlastnosti a zapíše video.json (stav 'uploaded'). Bez requested_frame_count
+    sa použije odporúčaný počet. Pri chybe sa priečinok videa odstráni.
+
+    EN: Save the uploaded video, probe it and write video.json (status
     'uploaded'). Without requested_frame_count the recommended number is used.
     On any error the video directory is removed."""
     video_directory = get_video_directory(project_id, video_id)

@@ -185,13 +185,13 @@ def test_frame_count_above_total_extracts_all(api, test_video):
 
 
 @pytest.mark.parametrize("duration,count,basis", [
-    (268, 268, "standard"),     # first room video, 4:28
+    (268, 268, "standard"),     # prvé video izby, 4:28 / first room video, 4:28
     (300, 300, "standard"),
     (130, 130, "standard"),
     (129, 130, "raised"),
     (60, 130, "raised"),
     (30, 90, "too_short"),
-    (1, 10, "too_short"),       # never below the smallest allowed number
+    (1, 10, "too_short"),       # nikdy menej než najmenší povolený počet / never below the smallest allowed number
     (3600, 300, "capped"),
     (None, 300, "unknown_duration"),
 ])
@@ -215,7 +215,7 @@ def test_recommended_count_is_used_without_frame_count(api, test_video):
     video_id = upload(client, project_id, test_video).json()["video_id"]
 
     metadata = client.get(f"/projects/{project_id}/videos/{video_id}").json()
-    assert metadata["requested_frame_count"] == 12  # 4 s, 3 frames per second
+    assert metadata["requested_frame_count"] == 12  # 4 s, 3 snímky za sekundu / 4 s, 3 frames per second
     assert metadata["extracted_frame_count"] == 12
     assert metadata["frame_count_source"] == "recommended"
     assert metadata["recommendation"]["basis"] == "too_short"
