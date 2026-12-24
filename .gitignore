@@ -4,13 +4,13 @@ __pycache__/
 .venv/
 .env
 
-# Generated project data
+# Vygenerované dáta projektov / Generated project data
 storage/projects/*
 !storage/projects/.gitkeep
 .vscode/
 backend/database/docs/colabe.md
 
-# Claude / локальные заметки
+# Claude / lokálne poznámky / Claude / local notes
 CLAUDE.md
 CLAUDE.local.md
 .claude/
@@ -20,11 +20,11 @@ docs/implementation-report-ru.md
 docs/thesis-requirements.md
 docs/PROGRESS.md
 
-# Результаты экспериментов (крупные файлы)
+# Výsledky experimentov (veľké súbory) / Experiment results (large files)
 experiments/*/
 !experiments/README.md
 
-# Рабочие файлы воркера
+# Pracovné súbory workera / Working files of the worker
 worker_data/
 tmp/
 

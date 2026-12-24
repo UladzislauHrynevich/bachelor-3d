@@ -98,7 +98,7 @@ def read_frames_json(tmp_path, project_id, video_id):
     return json.loads(path.read_text())
 
 
-# ------------------------------------------------------------------ unit
+# ------------------------------------------------------------------ jednotkové testy / unit
 
 @pytest.mark.parametrize("total,count", [(120, 10), (120, 120), (1000, 300),
                                          (2001, 2000), (37, 10)])
@@ -131,7 +131,7 @@ def test_extracts_exact_frame_count(api, test_video):
     assert body["status"] == "uploaded"
     video_id = body["video_id"]
 
-    # TestClient runs BackgroundTasks before returning
+    # TestClient spustí BackgroundTasks ešte pred návratom / TestClient runs BackgroundTasks before returning
     metadata = client.get(f"/projects/{project_id}/videos/{video_id}").json()
     assert metadata["status"] == "done", metadata["error"]
     assert metadata["error"] is None
@@ -161,7 +161,7 @@ def test_extracts_exact_frame_count(api, test_video):
     assert files == sorted(f["filename"] for f in frames)
     assert files[0] == f"vid_{video_id[:8]}_f{indices[0]:06d}.jpg"
     with Image.open(input_directory / files[0]) as image:
-        assert image.size == (320, 240)  # no resize
+        assert image.size == (320, 240)  # bez zmeny veľkosti / no resize
 
     with Session(engine) as db:
         rows = db.scalars(select(ProjectImage)).all()
@@ -348,7 +348,10 @@ def test_frames_json_failure_leaves_no_images(api, test_video, monkeypatch):
 
 
 def test_extracted_frames_are_the_selected_frames(api, test_video, tmp_path):
-    """Compare extracted JPEGs with frames decoded directly by index."""
+    """SK: Porovná vybrané JPEG so snímkami dekódovanými priamo podľa indexu.
+
+    EN: Compare extracted JPEGs with frames decoded directly by index.
+    """
     client, engine, _ = api
     project_id = create_project(engine, tmp_path)
 
@@ -396,7 +399,7 @@ def test_max_frame_count_2000(api, tmp_path):
     assert len(list((tmp_path / project_id / "input").iterdir())) == 2000
 
 
-# ------------------------------------------------------------------ frames API
+# ------------------------------------------------------------------ API snímok / frames API
 
 def upload_done(client, project_id, video_path, frame_count=10):
     video_id = upload(client, project_id, video_path, frame_count).json()["video_id"]
@@ -453,10 +456,12 @@ def test_get_frame_file(api, test_video):
     "..%2Fvideos",
     "..%2F..%2Fvideo.json",
     "%2E%2E%2F%2E%2E%2Fvideo.json",
-    "%2E%2E",               # ".." (literal ".." is normalised away by the client)
+    # ".." (doslovné ".." klient sám zjednoduší) / ".." (literal ".." is normalised away by the client)
+    "%2E%2E",
     "%2Fetc%2Fpasswd",
     "..%5C..%5Cvideo.json",
-    "other.jpg",            # exists in input/, but not a frame of this video
+    # v input/ existuje, ale nie je snímkou tohto videa / exists in input/, but not a frame of this video
+    "other.jpg",
     "vid_00000000_f000000.jpg",
 ])
 def test_get_frame_rejects_unlisted_and_traversal(api, test_video, filename):
@@ -475,7 +480,10 @@ def test_get_frame_rejects_unlisted_and_traversal(api, test_video, filename):
 
 
 def test_get_frame_rejects_traversal_even_if_listed(api, test_video):
-    """Defence in depth: a tampered frames.json must not allow escaping input/."""
+    """SK: Druhá poistka: upravený frames.json nesmie dovoliť únik z input/.
+
+    EN: Defence in depth: a tampered frames.json must not allow escaping input/.
+    """
     client, engine, tmp_path = api
     project_id = create_project(engine, tmp_path)
     video_id = upload_done(client, project_id, test_video)

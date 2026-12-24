@@ -90,7 +90,7 @@
 <main>
   <h1>bachelor-3d</h1>
 
-  <!-- Project -->
+  <!-- Projekt / Project -->
   <section>
     <h2>Проект</h2>
     <div class="row">
@@ -106,7 +106,7 @@
     <div id="project-msg" class="msg"></div>
   </section>
 
-  <!-- Input -->
+  <!-- Vstup / Input -->
   <section>
     <div class="tabs" role="tablist">
       <button class="tab" role="tab" data-tab="photos" aria-selected="true">Фото</button>
@@ -168,7 +168,7 @@
     </div>
   </section>
 
-  <!-- Processing -->
+  <!-- Spracovanie / Processing -->
   <section>
     <h2>Обработка</h2>
     <div class="row">
@@ -200,22 +200,23 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 const $ = (id) => document.getElementById(id);
 
-// ---------------------------------------------------------------- storage
+// ---------------------------------------------------------------- úložisko / storage
 const store = {
   get(key) { try { return localStorage.getItem(key); } catch { return null; } },
   set(key, value) {
     try {
       if (value == null) localStorage.removeItem(key);
       else localStorage.setItem(key, value);
-    } catch { /* storage unavailable: ignore */ }
+    } catch { /* úložisko nedostupné: ignorovať / storage unavailable: ignore */ }
   },
 };
 
-// ---------------------------------------------------------------- state
+// ---------------------------------------------------------------- stav / state
 let projectId = null;
-let generation = 0; // bumped on project switch to stop old pollers
+// zvýši sa pri zmene projektu, aby staré dopytovanie skončilo / bumped on project switch to stop old pollers
+let generation = 0;
 
-// ---------------------------------------------------------------- helpers
+// ---------------------------------------------------------------- pomocné funkcie / helpers
 function setMsg(el, text, kind = "info") {
   el.className = "msg " + kind;
   el.textContent = text || "";
@@ -287,7 +288,7 @@ function projectUrl(path = "") {
   return `/projects/${encodeURIComponent(projectId)}${path}`;
 }
 
-// ---------------------------------------------------------------- project
+// ---------------------------------------------------------------- projekt / project
 function setProject(id) {
   generation += 1;
   projectId = id;
@@ -295,7 +296,7 @@ function setProject(id) {
   $("project-id").textContent = id || "—";
   for (const b of ["photos-upload", "video-upload", "process-start"]) $(b).disabled = !id;
 
-  // reset per-project views
+  // vynulovať zobrazenie predošlého projektu / reset per-project views
   for (const m of ["photos-msg", "video-msg", "process-msg"]) setMsg($(m), "");
   $("video-info").hidden = true;
   $("frames-block").hidden = true;
@@ -339,7 +340,7 @@ $("project-input").addEventListener("keydown", (e) => {
   if (e.key === "Enter") $("open-project").click();
 });
 
-// ---------------------------------------------------------------- tabs
+// ---------------------------------------------------------------- karty / tabs
 for (const tab of document.querySelectorAll(".tab")) {
   tab.addEventListener("click", () => {
     for (const t of document.querySelectorAll(".tab")) {
@@ -350,13 +351,15 @@ for (const tab of document.querySelectorAll(".tab")) {
   });
 }
 
-// ---------------------------------------------------------------- upload (XHR for progress)
+// ---------------------------------------------------------------- SK: nahrávanie (XHR kvôli priebehu)
+// ---------------------------------------------------------------- EN: upload (XHR for progress)
 function xhrUpload(url, formData, onProgress) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", url);
     xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded, e.total); };
-    xhr.upload.onload = () => onProgress(null, null); // body sent, server is processing
+    // telo odoslané, server ho spracúva / body sent, server is processing
+    xhr.upload.onload = () => onProgress(null, null);
     xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300) {
         try { resolve(JSON.parse(xhr.responseText)); }
@@ -371,7 +374,7 @@ function xhrUpload(url, formData, onProgress) {
   });
 }
 
-// ---------------------------------------------------------------- photos
+// ---------------------------------------------------------------- fotky / photos
 $("photos-upload").addEventListener("click", async () => {
   const files = $("photos-file").files;
   const msg = $("photos-msg");
@@ -585,7 +588,7 @@ async function loadFrames(videoId, gen) {
   $("frames-block").hidden = false;
 }
 
-// ---------------------------------------------------------------- processing
+// ---------------------------------------------------------------- spracovanie / processing
 $("process-start").addEventListener("click", async () => {
   const msg = $("process-msg");
   if (!projectId) return setMsg(msg, "Сначала создайте или откройте проект", "err");
@@ -680,7 +683,7 @@ async function pollJob(jobId, gen) {
   }
 }
 
-// ---------------------------------------------------------------- init
+// ---------------------------------------------------------------- spustenie / init
 const saved = store.get("projectId");
 setProject(saved && UUID_RE.test(saved) ? saved : null);
 </script>

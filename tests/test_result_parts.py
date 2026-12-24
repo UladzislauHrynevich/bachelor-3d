@@ -1,4 +1,7 @@
-"""Nahrávanie veľkého result.zip po častiach: skutočný upload_result() proti skutočnému API."""
+"""SK: Nahrávanie veľkého result.zip po častiach: skutočný upload_result() proti skutočnému API.
+
+EN: Upload of a large result.zip in parts: the real upload_result() against the real API.
+"""
 import io
 import os
 import zipfile

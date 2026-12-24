@@ -1,9 +1,13 @@
 #!/bin/bash
-# Série F a G (South Building, N = 50, s funkčným resetom nepriehľadnosti), Kaggle "GPU T4 x2", ~4 h.
+# SK: Série F a G (South Building, N = 50, s funkčným resetom nepriehľadnosti), Kaggle "GPU T4 x2", ~4 h.
 #   F: výber 50 snímok — skupiny / náhodne (rovnomerne = expE_s*_n50), gpu/splits/south-building-expF.json
 #   G: kompenzácia pri rovnomerných 50 — vyšší prah zahusťovania (grow_grad2d 0.0004)
 #      a polovičný tréning (15 000 krokov, zahusťovanie do 7 500)
 # Seed 0, 1, 2 pre každú konfiguráciu; pri náhodnom výbere má každý seed inú podmnožinu.
+# EN: Series F and G (South Building, N = 50, with a working opacity reset), Kaggle "GPU T4 x2", ~4 h. F: how the images
+# are chosen. G: compensation at uniform 50, a higher densification threshold (grow_grad2d 0.0004) and half of the
+# training (15 000 steps, densification up to 7 500). Seeds 0, 1, 2 for each configuration; with random choice each seed
+# has a different subset.
 # SK: V /kaggle/working musia byť train_3dgs.py, geometry.py a splits_expF.json (= gpu/splits/south-building-expF.json).
 # EN: /kaggle/working must contain train_3dgs.py, geometry.py and splits_expF.json (=
 # gpu/splits/south-building-expF.json).

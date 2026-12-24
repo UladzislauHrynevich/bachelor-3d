@@ -9,7 +9,7 @@
     #panel { width: 270px; padding: 12px; background: #1b1b1b; overflow-y: auto; box-sizing: border-box; }
     #view { flex: 1; position: relative; min-width: 0; touch-action: none; }
     #panel-toggle { display: none; position: fixed; right: 8px; bottom: 8px; z-index: 2; padding: 10px 14px; }
-    @media (max-width: 700px), (max-height: 500px) { /* phone: the panel opens over the scene */
+    @media (max-width: 700px), (max-height: 500px) { /* telefón: panel sa otvára cez scénu / phone: the panel opens over the scene */
       body { height: 100dvh; }
       #panel { display: none; position: fixed; inset: 0 auto 0 0; z-index: 1; }
       .panel-open #panel { display: block; }
@@ -32,7 +32,7 @@
     #people { margin-top: 6px; overflow-wrap: anywhere; }
     small { color: #888; display: block; margin-top: 4px; }
     .dragover #drop { background: #2a5bd733; color: #fff; }
-    [hidden] { display: none !important; } /* #drop sets display: grid, which would override the hidden attribute */
+    [hidden] { display: none !important; } /* #drop má display: grid, ktorý by prebil atribút hidden / #drop sets display: grid, which would override the hidden attribute */
   </style>
 </head>
 <body>

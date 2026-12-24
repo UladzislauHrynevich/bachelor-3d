@@ -1,6 +1,8 @@
 #!/bin/bash
-# Séria C: vnorené A rovnomerné podmnožiny z gpu/splits/south-building-uniform.json (Kaggle, GPU T4).
+# SK: Séria C: vnorené A rovnomerné podmnožiny z gpu/splits/south-building-uniform.json (Kaggle, GPU T4).
 # 50 = rovnaká množina ako expA_n50_30k (opakovanie meria šum medzi behmi).
+# EN: Series C: nested AND uniform subsets from gpu/splits/south-building-uniform.json (Kaggle, GPU T4). 50 = the same
+# set as expA_n50_30k (the repetition measures the noise between runs).
 W=/kaggle/working
 mkdir -p $W/logs
 SPARSE=$(python -c "import glob;print(sorted(glob.glob('/kaggle/input/**/colmap_reference_20261203-1427/sparse/0',recursive=True))[0])")

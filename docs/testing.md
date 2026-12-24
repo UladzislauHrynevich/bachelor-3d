@@ -1,87 +1,87 @@
-# Тесты: что проверяется и как это работает
+# Tests: what is checked and how it works
 
-## Запуск
+## Running
 
 ```bash
 .venv/bin/python -m pytest -q
 ```
 
-Системный `python` без pytest, поэтому запуск только из `.venv`. Видео-тесты требуют `ffmpeg` и `ffprobe` в `PATH`, иначе они пропускаются (`skipif`).
+The system `python` has no pytest, so the tests run only from `.venv`. The video tests need `ffmpeg` and `ffprobe` in `PATH`; otherwise they are skipped (`skipif`).
 
-`tests/conftest.py` задаёт `DATABASE_URL=sqlite://`, если переменная не установлена: тесты подменяют БД на SQLite в памяти, поэтому `.env`, PostgreSQL и `psycopg2` для них не нужны. Зависимости — `requirements.txt`.
+`tests/conftest.py` sets `DATABASE_URL=sqlite://` if the variable is not set: the tests replace the database with SQLite in memory, so they do not need `.env`, PostgreSQL or `psycopg2`. Dependencies: `requirements.txt`.
 
-`pytest.ini` ограничивает сбор папкой `tests/` (иначе pytest пытается импортировать `gpu/smoke_test.py`, которому нужен torch).
+`pytest.ini` limits collection to the `tests/` folder (otherwise pytest tries to import `gpu/smoke_test.py`, which needs torch).
 
-Последний прогон: **104 passed** (2026-12-24, новый `test_room.py` — скрипты комнаты, серии V–Y). Ранее: **98 passed** (2026-12-24, вместе `test_result_parts.py` — загрузка архива частями, `test_splits_expf.py` — наборы серии F, `test_bench_render.py` — замер рендера). Ранее: **89 passed** (2026-12-22; новые: `test_image_storage.py` — имя файла с исходным именем фото, тест `frames.json` в `test_video_upload.py`). Ранее: **86 passed** (2026-12-16; новые: `test_review_fixes.py` — исправления из ревью, `test_eval_seeds.py`, `test_worker_pipeline.py`, плюс тесты `scene.ply`/CORS и скачивания сцены). Ранее: **64 passed** (2026-12-15, чистый venv из `requirements.txt`, без `.env`; Python 3.13, fastapi 0.168.1, sqlalchemy 2.0.59). Ранее: **64 passed** (2026-12-04, после добавления `test_render_server.py`). Ранее: **52 passed** (2026-11-25, после `test_splits.py`). Ранее: **47 passed** (2026-11-25, Python 3.14, fastapi 0.141.1, sqlalchemy 2.0.54, pytest 9.1.1, Arch Linux).
+Last run: **177 passed, 2 skipped** (2026-12-25, after merging frame selection, report and quality tools; skipped: no torch and no chisel on that machine). Before: **104 passed** (2026-12-24, new `test_room.py`: scripts of the room, series V–Y). Before: **98 passed** (2026-12-24, with `test_result_parts.py`: upload of the archive in parts, `test_splits_expf.py`: image sets of series F, `test_bench_render.py`: rendering benchmark). Before: **89 passed** (2026-12-22; new: `test_image_storage.py`: file name with the original photo name, the `frames.json` test in `test_video_upload.py`). Before: **86 passed** (2026-12-16; new: `test_review_fixes.py`: fixes from the review, `test_eval_seeds.py`, `test_worker_pipeline.py`, plus tests of `scene.ply`/CORS and of downloading the scene). Before: **64 passed** (2026-12-15, clean venv from `requirements.txt`, without `.env`; Python 3.13, fastapi 0.168.1, sqlalchemy 2.0.59). Before: **64 passed** (2026-12-04, after adding `test_render_server.py`). Before: **52 passed** (2026-11-25, after `test_splits.py`). Before: **47 passed** (2026-11-25, Python 3.14, fastapi 0.141.1, sqlalchemy 2.0.54, pytest 9.1.1, Arch Linux).
 
-## Как устроено тестовое окружение
+## How the test environment is built
 
-Тесты не трогают настоящую PostgreSQL, папку `storage/` и сеть.
+The tests do not touch the real PostgreSQL, the `storage/` folder or the network.
 
-| Что в приложении | Чем заменено в тестах | Где |
+| In the application | Replaced in the tests by | Where |
 |---|---|---|
-| PostgreSQL | SQLite в памяти (`sqlite+pysqlite:///:memory:` + `StaticPool`, чтобы все сессии видели одну базу); таблицы через `Base.metadata.create_all`, **без Alembic** | фикстуры `db` / `api` |
-| Зависимость FastAPI `get_db` | `app.dependency_overrides[get_db]` отдаёт сессию тестовой базы | фикстура `api` |
-| `storage/projects/<id>` | временная папка pytest `tmp_path` (подмена `get_project_directory` через `monkeypatch`) | фикстура `api` |
-| HTTP-сервер | `fastapi.testclient.TestClient` вызывает приложение в процессе | фикстура `api` |
-| Настоящее видео | синтетическое: `ffmpeg -f lavfi -i testsrc=duration=4:size=320x240:rate=30` → 120 кадров | фикстура `test_video` |
-| Запрос воркера к backend | `httpx.post` подменён функцией, которая проверяет URL и файл | `test_result_upload.py` |
+| PostgreSQL | SQLite in memory (`sqlite+pysqlite:///:memory:` + `StaticPool`, so that all sessions see one database); tables through `Base.metadata.create_all`, **without Alembic** | fixtures `db` / `api` |
+| FastAPI dependency `get_db` | `app.dependency_overrides[get_db]` returns a session of the test database | fixture `api` |
+| `storage/projects/<id>` | temporary pytest folder `tmp_path` (`get_project_directory` replaced through `monkeypatch`) | fixture `api` |
+| HTTP server | `fastapi.testclient.TestClient` calls the application in the process | fixture `api` |
+| Real video | synthetic: `ffmpeg -f lavfi -i testsrc=duration=4:size=320x240:rate=30` → 120 frames | fixture `test_video` |
+| Request of the worker to the backend | `httpx.post` replaced by a function that checks the URL and the file | `test_result_upload.py` |
 
-Следствие: тесты не проверяют специфику PostgreSQL (типы UUID, блокировки при `claim`, миграции Alembic).
+Consequence: the tests do not check what is specific to PostgreSQL (UUID types, locks in `claim`, Alembic migrations).
 
-## Файлы
+## Files
 
-### `tests/test_processing_service.py` — очередь задач на уровне сервиса (без HTTP)
-Вызывает функции `backend/services/processing_service.py` напрямую.
-- `test_processing_job_failure_and_retry`: pending → claim → failed → retry → снова pending.
-- `test_cannot_retry_completed_job`: завершённую задачу нельзя перезапустить.
-- `test_cannot_fail_pending_job`: нельзя пометить failed задачу, которую никто не взял.
-- `test_retry_nonexistent_job`: retry несуществующей задачи → ошибка.
+### `tests/test_processing_service.py`: job queue at the service level (without HTTP)
+Calls the functions of `backend/services/processing_service.py` directly.
+- `test_processing_job_failure_and_retry`: pending → claim → failed → retry → pending again.
+- `test_cannot_retry_completed_job`: a completed job cannot be restarted.
+- `test_cannot_fail_pending_job`: a job that nobody claimed cannot be marked as failed.
+- `test_retry_nonexistent_job`: retry of a job that does not exist → error.
 
-### `tests/test_processing_api.py` — HTTP API статуса и результата задачи
-- `GET /processing-jobs/{id}`: существующая завершённая задача и несуществующая (404).
-- `GET /processing-jobs/{id}/result`: скачивание после завершения; до завершения → 409; задача завершена, но файла нет → 404 «Result archive not found»; несуществующая задача → 404.
+### `tests/test_processing_api.py`: HTTP API of the job status and result
+- `GET /processing-jobs/{id}`: an existing completed job and one that does not exist (404).
+- `GET /processing-jobs/{id}/result`: download after completion; before completion → 409; the job is completed but the file is missing → 404 "Result archive not found"; a job that does not exist → 404.
 
-### `tests/test_result_upload.py` — воркер отправляет результат
-- `test_upload_result`: `upload_result()` шлёт ZIP на `/processing-jobs/{id}/result` в поле `archive` и проверяет ответ (`raise_for_status`).
+### `tests/test_result_upload.py`: the worker sends the result
+- `test_upload_result`: `upload_result()` sends the ZIP to `/processing-jobs/{id}/result` in the field `archive` and checks the response (`raise_for_status`).
 
-### `tests/test_video_upload.py` — загрузка видео и извлечение кадров
-- `select_frame_indices` (выбор номеров кадров): номера уникальны и распределены равномерно (параметризация: 120/10, 120/120, 1000/300, 2001/2000, 37/10); не больше, чем кадров в видео.
+### `tests/test_video_upload.py`: video upload and frame extraction
+- `select_frame_indices` (choice of frame numbers): the numbers are unique and evenly spaced (parametrized: 120/10, 120/120, 1000/300, 2001/2000, 37/10); never more than the video has frames.
 - `POST /projects/{id}/video`:
   - exactly `frame_count` frames are extracted; if more are requested than exist, all are taken; without `frame_count` the recommended number is used (1 frame per second, from 200 to 300, at most 3 frames per second for a short video); the maximum is 2000;
   - the extracted frames match the chosen numbers: for 3 frames the reference is decoded by a separate `ffmpeg -vf select=eq(n,…)` call and the pixels are compared byte by byte;
-  - не видео / картинка без видеопотока → 400; `frame_count` вне диапазона (0, 9, 2001, 5000) → 422; слишком большой файл (лимит в тесте подменён на 1000 байт) → 413, и файл удаляется;
-  - неизвестный проект → 404;
-  - откат (`test_ffmpeg_failure_rolls_back`, несмотря на имя, ломает **базу данных** после извлечения): статус `failed`, текст ошибки сохранён, в `input/` пусто, записей `ProjectImage` нет;
-  - кадры попадают в ZIP `GET /projects/{id}/input`.
-- `GET /projects/{id}/videos/{vid}` и `/frames`: статус и список кадров, 404 для неизвестных видео и проекта.
-- `GET .../frames/{filename}`: файл отдаётся; **защита от выхода из папки** (path traversal): `../`, URL-кодирование `%2E%2E`, `\`, абсолютный путь, имена не из списка кадров → отказ.
-- `GET /ui/`: страница отдаётся (HTML, есть кнопка «Запустить обработку»). Логика страницы не тестируется.
+  - not a video / a picture without a video stream → 400; `frame_count` out of range (0, 9, 2001, 5000) → 422; the file is too large (the limit is lowered to 1000 bytes in the test) → 413 and the file is deleted;
+  - unknown project → 404;
+  - rollback (`test_ffmpeg_failure_rolls_back`, despite its name, breaks the **database** after the extraction): status `failed`, the error text is stored, `input/` is empty, there are no `ProjectImage` records;
+  - the frames are in the ZIP of `GET /projects/{id}/input`.
+- `GET /projects/{id}/videos/{vid}` and `/frames`: status and list of frames, 404 for an unknown video or project.
+- `GET .../frames/{filename}`: the file is returned; **protection against leaving the folder** (path traversal): `../`, URL encoding `%2E%2E`, `\`, an absolute path, names that are not in the list of frames → refused.
+- `GET /ui/`: the page is returned (HTML, with the button that starts processing). The logic of the page is not tested.
 
-### `tests/test_splits.py` — разбиение снимков на тест и обучающие поднаборы (`gpu/splits.py`)
-- `drop_every` убирает k-й, 2k-й, … элемент.
-- Тестовые виды = каждый 8-й из отсортированных имён (16 из 128), порядок входа не важен.
-- Размеры поднаборов: 112, 101, 90, 79, 68, 57, 46, 35.
-- Поднаборы вложены друг в друга и не содержат тестовых видов; результат детерминирован.
+### `tests/test_splits.py`: test views and training subsets (`gpu/splits.py`)
+- `drop_every` removes the k-th, 2k-th, … element.
+- Test views = every 8th of the sorted names (16 of 128), the order of the input does not matter.
+- Subset sizes: 112, 101, 90, 79, 68, 57, 46, 35.
+- The subsets are nested and contain no test views; the result is deterministic.
 
-### `tests/test_render_server.py` — серверный рендер без GPU (`gpu/render_server.py`)
-- Поза → матрица вида: для 3 поз × 3 точек совпадает с three.js 0.187 (`matrixWorldInverse` + поворот сцены на 180° вокруг X, как во вьюере) с точностью 1e-5; эталонные числа посчитаны скриптом на three.js и вписаны в тест.
-- Формула `lookAt` из вьюера ставит цель на оптическую ось (x = y = 0, z > 0).
-- Матрица K: вертикальное поле зрения как у `PerspectiveCamera.fov`.
-- Заголовок PLY: разбор и отказ на не-PLY, ASCII, не-float свойства, отсутствие x.
-- Параметры запроса: значения по умолчанию; отказ на отсутствующий параметр, NaN, pitch > 90, ширину > 1920, не-число.
-- HTTP-обработчик с подставным рендерером: /health → 200, без токена или с неверным → 403, плохие параметры → 400, неизвестный путь → 404, JPEG + CORS + заголовки времени.
+### `tests/test_render_server.py`: server-side rendering without a GPU (`gpu/render_server.py`)
+- Pose → view matrix: for 3 poses × 3 points it matches three.js 0.187 (`matrixWorldInverse` + rotation of the scene by 180° around X, as in the viewer) with a precision of 1e-5; the reference numbers were computed by a three.js script and written into the test.
+- The viewer's `lookAt` formula places the target on the optical axis (x = y = 0, z > 0).
+- Matrix K: vertical field of view as in `PerspectiveCamera.fov`.
+- PLY header: parsing, and refusal of non-PLY, ASCII, non-float properties and a missing x.
+- Request parameters: default values; refusal of a missing parameter, NaN, pitch > 90, width > 1920, not a number.
+- HTTP handler with a fake renderer: /health → 200, without a token or with a wrong one → 403, bad parameters → 400, unknown path → 404, JPEG + CORS + timing headers.
 
-### `tests/test_session.py` — совместный просмотр (`gpu/session.py`)
-Обмен состоянием, опоздавшие запросы, выход и таймаут, лимит участников, неверный ввод, HTTP, точка сцены под курсором (`/pick` с поддельной глубиной).
+### `tests/test_session.py`: shared viewing (`gpu/session.py`)
+State exchange, late requests, leaving and timeout, participant limit, invalid input, HTTP, scene point under the cursor (`/pick` with fake depth).
 
-### `tests/test_room.py` — скрипты своей комнаты, серии V–Y (`gpu/run_room.py`, `gpu/room_*.py`)
-Нужны `numpy` и `opencv-python-headless`; без numpy пропускается весь файл, без OpenCV только проверка масок.
-- Список запусков каждой серии: X и Y вместе дают seed 0 и 1 для каждого N и настройки.
-- С подставным скриптом обучения: параметры и переменные окружения доходят до обучения, строка `ROW|` печатается для каждого запуска, лимит времени останавливает новые запуски.
-- Вертикаль наклонённой синтетической комнаты находится с точностью 1°.
-- Поворот модели не меняет цвет гауссиан (SH) и согласован с их ориентацией.
-- Маска находит синий экран и не закрывает остальное.
+### `tests/test_room.py`: scripts of the own room, series V–Y (`gpu/run_room.py`, `gpu/room_*.py`)
+Needs `numpy` and `opencv-python-headless`; without numpy the whole file is skipped, without OpenCV only the mask check.
+- List of runs of each series: X and Y together give seeds 0 and 1 for every N and setting.
+- With a fake training script: the parameters and environment variables reach the training, a `ROW|` line is printed for each run, the time limit stops new runs.
+- The vertical of a tilted synthetic room is found with a precision of 1°.
+- Rotating the model does not change the colour of the Gaussians (SH) and agrees with their orientation.
+- The mask finds a blue screen and does not cover the rest.
 
 ### `tests/test_frame_selection.py`: choosing sharp video frames (`backend/services/frame_selection.py`)
 - In a video where only every tenth frame is sharp, the sharp ones are chosen; a static part keeps a single frame.
@@ -98,15 +98,15 @@
 
 ## What the tests do NOT cover (known gaps)
 
-| Часть | Почему важно |
+| Part | Why it matters |
 |---|---|
-| `POST /projects`, `POST /projects/{id}/images` | основной путь загрузки снимков |
-| HTTP-эндпоинты `process`, `claim`, `complete`, `fail`, `retry`, `POST result` | логика покрыта на уровне сервиса, маршруты и коды ответов — нет |
-| `backend/worker/worker.py` кроме `upload_result` (claim, download, extract, основной цикл) | воркер проверялся только ручным прогоном end-to-end |
-| `backend/worker/pipeline.py` (`run_colmap`) | COLMAP локально не установлен; проверялся ручным запуском вне этой машины |
+| `POST /projects`, `POST /projects/{id}/images` | the main way of uploading images |
+| HTTP endpoints `process`, `claim`, `complete`, `fail`, `retry`, `POST result` | the logic is covered at the service level, the routes and response codes are not |
+| `backend/worker/worker.py` except `upload_result` (claim, download, extract, main loop) | the worker was checked only by a manual end-to-end run |
+| `backend/worker/pipeline.py` (`run_colmap`) | COLMAP is not installed locally; checked by a manual run outside this machine |
 | `backend/project_manager.py`, `scripts/upload_dataset.py` | — |
-| Миграции Alembic, работа с настоящей PostgreSQL | тесты используют SQLite и `create_all` |
-| `frontend/index.html` (JS) | только проверка, что страница отдаётся |
-| `gpu/render_server.py`: `load_gaussians`, `Renderer.render`, туннель | нужны CUDA, torch, gsplat — проверяется только прогоном на Kaggle |
-| `gpu/room_poses.py`: признаки и сопоставление с масками, обучение в `gpu/run_room.py` | нужны снимки и GPU; построение карты проверено вручную на синтетических данных pycolmap |
-| `viewer/` (TypeScript) | свои тесты: `cd viewer && npm test` (`ply.ts`, `metrics.ts`, `remote.ts`, `route.ts`, `tilt.ts`) |
+| Alembic migrations, work with a real PostgreSQL | the tests use SQLite and `create_all` |
+| `frontend/index.html` (JS) | only a check that the page is returned |
+| `gpu/render_server.py`: `load_gaussians`, `Renderer.render`, tunnel | need CUDA, torch and gsplat; checked only by a run on Kaggle |
+| `gpu/room_poses.py`: features and matching with masks, training in `gpu/run_room.py` | need images and a GPU; the mapping was checked by hand on synthetic pycolmap data |
+| `viewer/` (TypeScript) | own tests: `cd viewer && npm test` (`ply.ts`, `metrics.ts`, `remote.ts`, `route.ts`, `tilt.ts`) |

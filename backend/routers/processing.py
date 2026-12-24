@@ -44,7 +44,8 @@ def process_project(
             detail="Project has no images"
         )
 
-    # snímky z videa pribúdajú v pozadí; úloha spustená počas extrakcie by dostala neúplný vstup
+    # SK: snímky z videa pribúdajú v pozadí; úloha spustená počas extrakcie by dostala neúplný vstup
+    # EN: video frames are added in the background; a job started during the extraction would get an incomplete input
     busy = video_service.videos_in_progress(project_id)
     if busy:
         raise HTTPException(
@@ -207,7 +208,10 @@ def upload_processing_result_part(
     part: UploadFile = File(...),
     db: Session = Depends(get_db)
 ):
-    """Časť veľkého result.zip (tunel Cloudflare neprepustí požiadavku nad 100 MB)."""
+    """SK: Časť veľkého result.zip (tunel Cloudflare neprepustí požiadavku nad 100 MB).
+
+    EN: Part of a large result.zip (the Cloudflare tunnel does not let requests over 100 MB through).
+    """
     try:
         archive_path = save_processing_result_part(db, job_id, part, index, total)
     except ValueError as e:
@@ -319,9 +323,13 @@ def download_processing_scene(
     job_id: UUID,
     db: Session = Depends(get_db),
 ):
-    """Natrénovaná scéna 3DGS (point_cloud.ply) z result.zip — pre viewer a render server.
+    """SK: Natrénovaná scéna 3DGS (point_cloud.ply) z result.zip — pre viewer a render server.
 
     Pri prvej požiadavke sa súbor vybalí vedľa archívu (scene.ply), ďalej sa posiela z disku.
+
+    EN: Trained 3DGS scene (point_cloud.ply) from result.zip, for the viewer and the rendering server.
+
+    On the first request the file is unpacked next to the archive (scene.ply), later it is sent from the disk.
     """
     job = db.get(ProcessingJob, job_id)
 
@@ -351,9 +359,11 @@ def download_processing_scene(
                         status_code=404,
                         detail=f"{SCENE_NAME} not found in result archive",
                     )
-                # najplytší výskyt, ak je v archíve viac kópií
+                # najplytší výskyt, ak je v archíve viac kópií / the least nested one if the archive has several copies
                 member = min(members, key=lambda name: name.count("/"))
-                tmp_path = scene_path.with_name(f".scene.{uuid4().hex}.ply.tmp")  # dve súbežné požiadavky si neprepíšu súbor
+                # SK: dve súbežné požiadavky si neprepíšu súbor
+                # EN: two simultaneous requests do not overwrite each other's file
+                tmp_path = scene_path.with_name(f".scene.{uuid4().hex}.ply.tmp")
                 with archive.open(member) as src, tmp_path.open("wb") as dst:
                     shutil.copyfileobj(src, dst)
                 tmp_path.replace(scene_path)

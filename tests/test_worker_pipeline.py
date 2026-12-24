@@ -1,4 +1,7 @@
-"""Worker pipeline without a GPU: the two GPU steps are replaced by fakes that write what the real scripts write."""
+"""SK: Reťazec workera bez GPU: oba GPU kroky nahrádzajú náhrady, ktoré zapíšu to isté čo skutočné skripty.
+
+EN: Worker pipeline without a GPU: the two GPU steps are replaced by fakes that write what the real scripts write.
+"""
 import json
 import zipfile
 from pathlib import Path
@@ -49,10 +52,12 @@ def test_pipeline_runs_colmap_then_training_and_packages_result(tmp_path, monkey
 
     (colmap_cmd, _), (train_cmd, train_env), (level_cmd, _) = calls
     assert colmap_cmd[2:] == [str(inp), str(tmp_path / "job" / "colmap")]
-    # the larger COLMAP model (1, 108 registered images) is trained, with undistortion, 7000 steps, downscale 4
+    # SK: trénuje sa väčší model COLMAP (1, 108 registrovaných snímok), s narovnaním, 7000 krokov, zmenšenie 4
+    # EN: the larger COLMAP model (1, 108 registered images) is trained, with undistortion, 7000 steps, downscale 4
     assert train_cmd[2:] == [str(tmp_path / "job" / "colmap" / "sparse" / "1"), str(inp),
                              str(tmp_path / "job" / "gaussian"), "7000", "4", "1"]
-    assert train_env["UNDISTORT_DIR"] == str(tmp_path / "job" / "undistorted")  # per job, never shared
+    # pre každú úlohu vlastný, nikdy spoločný / per job, never shared
+    assert train_env["UNDISTORT_DIR"] == str(tmp_path / "job" / "undistorted")
     names = set(zipfile.ZipFile(archive).namelist())
     # najlepšie overené nastavenie / best verified setting
     assert json.loads(train_env["STRATEGY"]) == {"grow_grad2d": 0.0004}

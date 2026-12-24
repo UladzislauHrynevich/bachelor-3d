@@ -1,4 +1,4 @@
-"""Vyhodnotenie série ExpA: LPIPS, metriky po pohľadoch, grafy a galéria.
+"""SK: Vyhodnotenie série ExpA: LPIPS, metriky po pohľadoch, grafy a galéria.
 
 Použitie:
     python eval_expA.py <input_root> <colmap_sparse_dir_or_-> <out_dir>
@@ -9,6 +9,15 @@ Použitie:
 - LPIPS (AlexNet) sa počíta, ak je dostupný balík lpips; inak sa vynechá a uvedie v summary.json
 - výstupy: summary.csv, per_view.csv, summary.json, fig_metrics_vs_n.png, fig_per_view_heatmap.png,
   fig_trajectory_psnr.png (ak sú pózy), fig_gallery.png
+
+EN: Evaluation of series ExpA: LPIPS, metrics per view, plots and a gallery.
+
+- looks for <input_root>/**/expA_n*_30k/metrics.json and renders/*.png (left half = GT, right = render)
+- RUNS (environment variable): patterns of run folders separated by commas, default "expA_n*_30k";
+  e.g. RUNS="expB_n*_30k,expA_n112_30k" evaluates series B with the 112-image reference
+- LPIPS (AlexNet) is computed if the package lpips is available; otherwise it is left out and noted in summary.json
+- outputs: summary.csv, per_view.csv, summary.json, fig_metrics_vs_n.png, fig_per_view_heatmap.png,
+  fig_trajectory_psnr.png (if there are poses), fig_gallery.png
 """
 import glob
 import json
@@ -48,7 +57,7 @@ def get_lpips():
             with torch.no_grad():
                 return float(net(t(gt), t(pr)).item())
         return f, None
-    except Exception as e:  # LPIPS nie je kritický
+    except Exception as e:  # LPIPS nie je kritický / LPIPS is not critical
         return None, repr(e)
 
 
@@ -129,7 +138,7 @@ def main(input_root, sparse_dir, out_dir):
     xs = np.arange(len(ns))
     labels = [str(n) for n in ns]
 
-    # 1) metriky vs počet snímok
+    # 1) metriky vs počet snímok / metrics vs number of images
     k = 3 if lp else 2
     fig, ax = plt.subplots(1, k, figsize=(4.2 * k, 3.6))
     by_n = {n: [r for r in per_view if r["n_train"] == n] for n in ns}
@@ -150,7 +159,7 @@ def main(input_root, sparse_dir, out_dir):
     fig.savefig(out / "fig_metrics_vs_n.png", dpi=150)
     plt.close(fig)
 
-    # 2) heatmapa PSNR: pohľad x N
+    # 2) heatmapa PSNR: pohľad x N / PSNR heatmap: view x N
     views = [pv["image"] for pv in by_n[ns[0]]]
     mat = np.array([[next(r["psnr"] for r in by_n[n] if r["image"] == v) for n in ns] for v in views])
     fig, ax = plt.subplots(figsize=(5.5, 7))
@@ -167,7 +176,7 @@ def main(input_root, sparse_dir, out_dir):
     fig.savefig(out / "fig_per_view_heatmap.png", dpi=150)
     plt.close(fig)
 
-    # 3) trajektória kamier s PSNR testovacích pohľadov
+    # 3) trajektória kamier s PSNR testovacích pohľadov / camera path with the PSNR of the test views
     if sparse_dir != "-":
         try:
             cc = camera_centers(sparse_dir)
@@ -194,7 +203,7 @@ def main(input_root, sparse_dir, out_dir):
         except Exception as e:
             print("trajectory plot skipped:", repr(e), flush=True)
 
-    # 4) galéria: najlepší / medián / najhorší pohľad pre každé N
+    # 4) galéria: najlepší, medián a najhorší pohľad pre každé N / gallery: best, median and worst view for each N
     fig, ax = plt.subplots(len(ns), 3, figsize=(12, 2.2 * len(ns)))
     for i, n in enumerate(ns):
         rs = sorted(by_n[n], key=lambda r: r["psnr"])

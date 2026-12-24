@@ -1,4 +1,4 @@
-"""Serverový render 3DGS: klient pošle pózu kamery, server vráti JPEG snímku z gsplat.
+"""SK: Serverový render 3DGS: klient pošle pózu kamery, server vráti JPEG snímku z gsplat.
 
 Spustenie na Kaggle (GPU T4, Internet On):
     !pip install -q gsplat==1.5.3
@@ -16,6 +16,21 @@ kamera three.js: Euler YXZ (yaw okolo Y, potom pitch okolo X), pozerá sa po −
 gsplat očakáva viewmat svet→kamera v konvencii OpenCV (x doprava, y nadol, z dopredu).
 
 Server je cez tunel verejne dostupný → každá požiadavka musí niesť náhodný token.
+
+EN: Server-side 3DGS rendering: the client sends a camera pose, the server returns a JPEG frame from gsplat.
+
+The start on Kaggle (GPU T4, Internet On) and the request format are shown above.
+Response:    image/jpeg + headers X-Render-Ms, X-Readback-Ms, X-Encode-Ms, X-Server-Ms
+             (breakdown of the latency on the server side; the client measures the network).
+Shared viewing: POST /session (gpu/session.py), scene point under the cursor: GET /pick?…&u=..&v=.. (0–1 from the
+top left corner). Without a GPU and a model, only for participants with their own file: --session-only.
+
+The pose uses the same coordinates as the client viewer (viewer/src/main.ts):
+the scene from the file is rotated by 180° around the X axis (INRIA/COLMAP has the Y axis pointing down),
+three.js camera: Euler YXZ (yaw around Y, then pitch around X), looking along −Z.
+gsplat expects a world→camera viewmat in the OpenCV convention (x right, y down, z forward).
+
+The tunnel makes the server public → every request must carry a random token.
 """
 import argparse
 import io
@@ -30,22 +45,29 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # spúšťa sa aj ako skript
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # spúšťa sa aj ako skript / also started as a script
 from gpu.session import Session, SessionFull, parse_state  # noqa: E402
 from gpu.tunnel import QuickTunnel  # noqa: E402
 
-# verejná stránka viewera (.github/workflows/viewer-pages.yml); neobsahuje žiadnu scénu
+# SK: verejná stránka viewera (.github/workflows/viewer-pages.yml); neobsahuje žiadnu scénu
+# EN: public page of the viewer (.github/workflows/viewer-pages.yml); it contains no scene
 VIEWER_URL = "https://uladzislauhrynevich.github.io/bachelor-3d"
 
 MAX_W, MAX_H = 1920, 1080
 
-# ---------- čistá geometria (bez torch, testované v tests/test_render_server.py) ----------
+# ---------- SK: čistá geometria (bez torch, testované v tests/test_render_server.py) ----------
+# ---------- EN: pure geometry (no torch, tested there) ----------
 
-FLIP = (1, -1, -1)  # súbor → svet viewera (180° okolo X) a zároveň OpenGL → OpenCV kamera
+# SK: súbor → svet viewera (180° okolo X) a zároveň OpenGL → OpenCV kamera
+# EN: file → viewer world (180° around X) and also OpenGL → OpenCV camera
+FLIP = (1, -1, -1)
 
 
 def camera_rotation(yaw_deg, pitch_deg):
-    """R = Ry(yaw) · Rx(pitch) — kamera→svet, ako three.js Euler 'YXZ' bez rollu."""
+    """SK: R = Ry(yaw) · Rx(pitch) — kamera→svet, ako three.js Euler 'YXZ' bez rollu.
+
+    EN: R = Ry(yaw) · Rx(pitch), camera→world, like the three.js Euler 'YXZ' without roll.
+    """
     y, p = math.radians(yaw_deg), math.radians(pitch_deg)
     cy, sy, cp, sp = math.cos(y), math.sin(y), math.cos(p), math.sin(p)
     return [[cy, sy * sp, sy * cp],
@@ -54,7 +76,10 @@ def camera_rotation(yaw_deg, pitch_deg):
 
 
 def pose_to_viewmat(x, y, z, yaw, pitch):
-    """4×4 svet(súbor)→kamera(OpenCV): x_cam = D · Rᵀ · (F · x_súbor − p), D = F = diag(1, −1, −1)."""
+    """SK: 4×4 svet(súbor)→kamera(OpenCV): x_cam = D · Rᵀ · (F · x_súbor − p), D = F = diag(1, −1, −1).
+
+    EN: 4×4 world(file)→camera(OpenCV): x_cam = D · Rᵀ · (F · x_file − p), D = F = diag(1, −1, −1).
+    """
     r = camera_rotation(yaw, pitch)
     rt = [[r[j][i] for j in range(3)] for i in range(3)]
     rot = [[FLIP[i] * rt[i][k] * FLIP[k] for k in range(3)] for i in range(3)]
@@ -64,16 +89,24 @@ def pose_to_viewmat(x, y, z, yaw, pitch):
 
 
 def intrinsics(w, h, fov_deg):
-    """K pre vertikálne zorné pole (ako PerspectiveCamera.fov v three.js)."""
+    """SK: K pre vertikálne zorné pole (ako PerspectiveCamera.fov v three.js).
+
+    EN: K for a vertical field of view (like PerspectiveCamera.fov in three.js).
+    """
     f = 0.5 * h / math.tan(math.radians(fov_deg) / 2)
     return [[f, 0.0, w / 2], [0.0, f, h / 2], [0.0, 0.0, 1.0]]
 
 
-PICK = 16  # px, strana výrezu okolo kurzora: netreba rátať celú snímku
+# SK: px, strana výrezu okolo kurzora: netreba rátať celú snímku
+# EN: px, side of the crop around the cursor: no need to compute the whole frame
+PICK = 16
 
 
 def pick_intrinsics(w, h, fov_deg, u, v):
-    """K výrezu PICK×PICK, v ktorom je bod (u, v) snímky w×h stredom pixelu [PICK//2, PICK//2]."""
+    """SK: K výrezu PICK×PICK, v ktorom je bod (u, v) snímky w×h stredom pixelu [PICK//2, PICK//2].
+
+    EN: K of a PICK×PICK crop where the point (u, v) of a w×h frame is the centre of pixel [PICK//2, PICK//2].
+    """
     k = intrinsics(w, h, fov_deg)
     k[0][2] += PICK // 2 + 0.5 - u * w
     k[1][2] += PICK // 2 + 0.5 - v * h
@@ -81,7 +114,10 @@ def pick_intrinsics(w, h, fov_deg, u, v):
 
 
 def pick_point(req, u, v, depth):
-    """Bod sveta viewera v bode (u, v) snímky a v hĺbke depth pozdĺž osi pohľadu."""
+    """SK: Bod sveta viewera v bode (u, v) snímky a v hĺbke depth pozdĺž osi pohľadu.
+
+    EN: Point of the viewer world at the point (u, v) of the frame and at depth `depth` along the view axis.
+    """
     half = math.tan(math.radians(req["fov"]) / 2)
     cam = ((2 * u - 1) * half * req["w"] / req["h"] * depth, (1 - 2 * v) * half * depth, -depth)
     r = camera_rotation(req["yaw"], req["pitch"])
@@ -89,7 +125,10 @@ def pick_point(req, u, v, depth):
 
 
 def parse_ply_header(head: bytes):
-    """Vráti (počet, [názvy vlastností], offset dát) pre binary_little_endian PLY s float vlastnosťami."""
+    """SK: Vráti (počet, [názvy vlastností], offset dát) pre binary_little_endian PLY s float vlastnosťami.
+
+    EN: Returns (count, [property names], data offset) for a binary_little_endian PLY with float properties.
+    """
     end = head.find(b"end_header\n")
     if not head.startswith(b"ply") or end < 0:
         raise ValueError("nie je PLY")
@@ -115,7 +154,10 @@ def parse_ply_header(head: bytes):
 
 
 def parse_query(qs: str):
-    """Validácia vstupu z internetu: konečné čísla a rozumné rozsahy, inak ValueError."""
+    """SK: Validácia vstupu z internetu: konečné čísla a rozumné rozsahy, inak ValueError.
+
+    EN: Validation of input from the internet: finite numbers and sensible ranges, otherwise ValueError.
+    """
     q = {k: v[0] for k, v in parse_qs(qs).items()}
     def num(k, default=None, lo=-1e6, hi=1e6):
         v = float(q[k]) if k in q else default
@@ -131,7 +173,7 @@ def parse_query(qs: str):
         "u": num("u", 0.5, 0, 1), "v": num("v", 0.5, 0, 1),
     }
 
-# ---------- GPU časť (torch + gsplat, iba na Kaggle/Colab) ----------
+# ---------- GPU časť (torch + gsplat, iba na Kaggle/Colab) / GPU part (torch + gsplat, only on Kaggle/Colab) ----------
 
 
 def load_gaussians(path, device):
@@ -143,11 +185,12 @@ def load_gaussians(path, device):
     col = {name: i for i, name in enumerate(props)}
     pick = lambda names: a[:, [col[k] for k in names]]
     rest = sorted((k for k in props if k.startswith("f_rest_")), key=lambda k: int(k[7:]))
-    k = 1 + len(rest) // 3  # počet SH koeficientov na kanál
+    k = 1 + len(rest) // 3  # počet SH koeficientov na kanál / number of SH coefficients per channel
     sh_degree = int(round(math.sqrt(k))) - 1
     assert (sh_degree + 1) ** 2 == k, f"neočakávaný počet f_rest: {len(rest)}"
     dc = pick(["f_dc_0", "f_dc_1", "f_dc_2"]).view(n, 1, 3)
-    # INRIA ukladá f_rest po kanáloch: [N, 3, K-1] → gsplat chce [N, K, 3]
+    # SK: INRIA ukladá f_rest po kanáloch: [N, 3, K-1] → gsplat chce [N, K, 3]
+    # EN: INRIA stores f_rest by channel: [N, 3, K-1] → gsplat wants [N, K, 3]
     sh = torch.cat([dc, pick(rest).view(n, 3, k - 1).transpose(1, 2)], 1) if rest else dc
     g = {
         "means": pick(["x", "y", "z"]),
@@ -164,7 +207,8 @@ class Renderer:
         import torch
         self.torch = torch
         self.g, self.sh_degree, self.n = load_gaussians(path, "cuda")
-        self.lock = threading.Lock()  # jedna GPU → požiadavky sa vykresľujú postupne
+        # jedna GPU → požiadavky sa vykresľujú postupne / one GPU → requests are rendered one after another
+        self.lock = threading.Lock()
 
     def render(self, req):
         import torch
@@ -186,7 +230,10 @@ class Renderer:
         return buf.getvalue(), {"X-Render-Ms": (t1 - t0) * 1e3, "X-Readback-Ms": (t2 - t1) * 1e3, "X-Encode-Ms": (t3 - t2) * 1e3}
 
     def depth(self, req):
-        """Hĺbka povrchu v bode (u, v) snímky, None ak tam model takmer nič nemá."""
+        """SK: Hĺbka povrchu v bode (u, v) snímky, None ak tam model takmer nič nemá.
+
+        EN: Depth of the surface at the point (u, v) of the frame, None if the model has almost nothing there.
+        """
         import torch
         from gsplat import rasterization
         view = torch.tensor(pose_to_viewmat(req["x"], req["y"], req["z"], req["yaw"], req["pitch"]), device="cuda")
@@ -199,13 +246,18 @@ class Renderer:
 
 
 def make_handler(renderer, token):
-    """renderer None: iba spoločná prehliadka, bez snímok."""
+    """renderer None: iba spoločná prehliadka, bez snímok. / renderer None: only shared viewing, no frames."""
     session = Session()
 
     class Handler(BaseHTTPRequestHandler):
-        protocol_version = "HTTP/1.1"  # keep-alive: bez nového TCP/TLS spojenia na každú snímku
-        # TCP_NODELAY: hlavičky a telo idú v dvoch zápisoch; s Nagleho algoritmom a oneskoreným ACK klienta
+        # SK: keep-alive: bez nového TCP/TLS spojenia na každú snímku
+        # EN: keep-alive: no new TCP/TLS connection for every frame
+        protocol_version = "HTTP/1.1"
+        # SK: TCP_NODELAY: hlavičky a telo idú v dvoch zápisoch; s Nagleho algoritmom a oneskoreným ACK klienta
         # pri keep-alive čaká každá odpoveď ~40 ms navyše (namerané vo vieweri na localhoste: sieť 47 ms → pozri docs/viewer.md)
+        # EN: TCP_NODELAY: headers and body go in two writes; with Nagle's algorithm and the client's delayed ACK every
+        # keep-alive response waits ~40 ms longer (measured in the viewer on localhost: network 47 ms → see
+        # docs/viewer.md)
         disable_nagle_algorithm = True
 
         def send(self, code, body, ctype="text/plain", extra=None):
@@ -241,7 +293,9 @@ def make_handler(renderer, token):
                     point = None if depth is None else pick_point(req, req["u"], req["v"], depth)
                     return self.send(200, json.dumps({"point": point}).encode(), "application/json")
                 jpeg, timing = renderer.render(req)
-            except Exception as e:  # napr. nedostatok pamäte GPU pri veľkom rozlíšení: odpoveď 500 namiesto zhodeného spojenia
+            # SK: napr. nedostatok pamäte GPU pri veľkom rozlíšení: odpoveď 500 namiesto zhodeného spojenia
+            # EN: e.g. not enough GPU memory at a high resolution: response 500 instead of a dropped connection
+            except Exception as e:
                 return self.send(500, f"render failed: {type(e).__name__}: {e}\n".encode())
             timing["X-Server-Ms"] = (time.perf_counter() - t0) * 1e3
             self.send(200, jpeg, "image/jpeg", timing)
@@ -249,7 +303,9 @@ def make_handler(renderer, token):
         def do_POST(self):
             length = self.headers.get("Content-Length", "")
             if not length.isdecimal() or int(length) > 2048:
-                self.close_connection = True  # telo ostalo neprečítané, spojenie sa nedá použiť ďalej
+                # SK: telo ostalo neprečítané, spojenie sa nedá použiť ďalej
+                # EN: the body was not read, the connection cannot be used again
+                self.close_connection = True
                 return self.send(413, b"body too large\n")
             body = self.rfile.read(int(length))
             if urlparse(self.path).path != "/session":
@@ -267,12 +323,15 @@ def make_handler(renderer, token):
             self.send(200, json.dumps(reply).encode(), "application/json")
 
         def log_message(self, *args):
-            pass  # bez logu na každú snímku
+            pass  # bez logu na každú snímku / no log for every frame
     return Handler
 
 
 def viewer_link(viewer, base, token, params=("render",)):
-    """Odkaz, ktorý viewer rovno pripojí. Adresa a token sú za #, takže sa neposielajú hostingu viewera."""
+    """SK: Odkaz, ktorý viewer rovno pripojí. Adresa a token sú za #, takže sa neposielajú hostingu viewera.
+
+    EN: Link that connects the viewer at once. Address and token are after #, so they are not sent to the viewer's host.
+    """
     return f"{viewer.rstrip('/')}/#{urlencode({**dict.fromkeys(params, base), 'token': token})}"
 
 
@@ -288,12 +347,18 @@ def announce(base, token, viewer, session_only=False):
 
 
 def scene_url(backend, job_id):
-    """URL natrénovanej scény úlohy v backende (GET /processing-jobs/{id}/scene.ply)."""
+    """SK: URL natrénovanej scény úlohy v backende (GET /processing-jobs/{id}/scene.ply).
+
+    EN: URL of the trained scene of a job in the backend (GET /processing-jobs/{id}/scene.ply).
+    """
     return f"{backend.rstrip('/')}/processing-jobs/{job_id}/scene.ply"
 
 
 def download_scene(backend, job_id, out_dir="."):
-    """Stiahne scene.ply dokončenej úlohy z backendu a vráti lokálnu cestu."""
+    """SK: Stiahne scene.ply dokončenej úlohy z backendu a vráti lokálnu cestu.
+
+    EN: Downloads scene.ply of a finished job from the backend and returns the local path.
+    """
     from urllib.request import urlretrieve
     path = os.path.join(out_dir, f"scene_{job_id}.ply")
     url = scene_url(backend, job_id)
@@ -325,7 +390,8 @@ def load_renderer(ply):
     t = time.perf_counter()
     renderer = Renderer(ply)
     print(f"načítané {renderer.n} gaussiánov, sh_degree {renderer.sh_degree}, {time.perf_counter() - t:.1f} s")
-    renderer.render(parse_query("x=0&y=0&z=5&yaw=0&pitch=0&w=64&h=64"))  # zahriatie: prvé volanie kompiluje CUDA jadrá
+    # zahriatie: prvé volanie kompiluje CUDA jadrá / warm-up: the first call compiles the CUDA kernels
+    renderer.render(parse_query("x=0&y=0&z=5&yaw=0&pitch=0&w=64&h=64"))
     print("zahriatie hotové")
     return renderer
 
@@ -337,7 +403,8 @@ def serve(renderer, args):
     if not args.tunnel:
         say(f"http://localhost:{args.port}")
         return server.serve_forever()
-    # server musí bežať už pred tunelom: adresa sa vypíše až po overení /health cez internet
+    # SK: server musí bežať už pred tunelom: adresa sa vypíše až po overení /health cez internet
+    # EN: the server must run before the tunnel: the address is printed only after /health is checked over the internet
     threading.Thread(target=server.serve_forever, daemon=True).start()
     tunnel = QuickTunnel(args.port, "/health")
     try:

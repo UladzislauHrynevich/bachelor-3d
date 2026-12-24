@@ -1,4 +1,7 @@
-"""Skripty vlastnej izby (série V–Y) bez GPU: zoznam behov, zvislica, otočenie modelu, masky obrazoviek."""
+"""SK: Skripty vlastnej izby (série V–Y) bez GPU: zoznam behov, zvislica, otočenie modelu, masky obrazoviek.
+
+EN: Scripts of the own room (series V–Y) without a GPU: list of runs, vertical, model rotation, screen masks.
+"""
 import json
 import sys
 from pathlib import Path
@@ -8,7 +11,8 @@ import pytest
 from gpu import run_room
 
 np = pytest.importorskip("numpy")
-sys.path.insert(0, str(Path(run_room.__file__).parent))  # skripty v gpu/ sa importujú navzájom ako pri spustení
+# skripty v gpu/ sa importujú navzájom ako pri spustení / scripts in gpu/ import each other as when started
+sys.path.insert(0, str(Path(run_room.__file__).parent))
 
 from room_level import between, find_up, rotate, sh_basis, unit  # noqa: E402
 
@@ -26,10 +30,10 @@ e = os.environ
 def test_series_match_the_plan():
     s = run_room.SERIES
     assert {k: len(v) for k, v in s.items()} == {"V": 9, "W": 6, "X": 2, "Y": 14, "T": 8}
-    # X a Y spolu: každé N a nastavenie so seedom 0 aj 1
+    # X a Y spolu: každé N a nastavenie so seedom 0 aj 1 / X and Y together: every N and setting with seeds 0 and 1
     done = {(n, st, seed) for name, seed, n, st in s["X"] + s["Y"]}
     assert done == {(n, st, seed) for n in (0, 150, 100, 50) for st in ("", run_room.GROW) for seed in (0, 1)}
-    # poradie z logu Kaggle
+    # poradie z logu Kaggle / order from the Kaggle log
     assert [j[0] for j in s["Y"]][:8] == ["expY_base_n150_s0", "expY_grow4_n150_s0", "expY_base_n100_s0", "expY_grow4_n100_s0",
                                           "expY_base_n50_s0", "expY_grow4_n50_s0", "expY_base_nall_s1", "expY_grow4_nall_s1"]
 
@@ -101,7 +105,7 @@ def test_rotate_keeps_appearance():
     R = between(unit(np.array([.3, -1, .2])), np.array([0, -1., 0]))
     rotate(A, R)
     d = unit(rng.normal(size=(20, 3)))
-    # farba videná z otočeného smeru je rovnaká
+    # farba videná z otočeného smeru je rovnaká / the colour seen from the rotated direction is the same
     old = before[:, 9:54].reshape(5, 3, 15) @ sh_basis(d).T
     new = A[:, 9:54].reshape(5, 3, 15) @ sh_basis(d @ R.T).T
     assert np.allclose(old, new, atol=1e-4)

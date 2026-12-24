@@ -19,7 +19,8 @@ def test_summary_mean_sd_and_unstable_views(tmp_path):
     make_run(tmp_path, "expC", 75, 0, [20, 9.4, 22])
     make_run(tmp_path, "expS1", 75, 1, [20, 19.0, 22])
     make_run(tmp_path, "expS2", 75, 2, [20, 18.6, 22])
-    make_run(tmp_path, "expC", 50, 0, [19, 19, 19])  # only one seed so far: sd = 0, still reported
+    # zatiaľ iba jeden seed: smerodajná odchýlka = 0, aj tak sa uvedie / only one seed so far: sd = 0, still reported
+    make_run(tmp_path, "expC", 50, 0, [19, 19, 19])
     runs = find_runs(str(tmp_path / "input"), {0: "expC", 1: "expS1", 2: "expS2"})
     rows, per_view = summarize(runs)
     assert [r["n_train"] for r in rows] == [75, 50]
@@ -27,7 +28,7 @@ def test_summary_mean_sd_and_unstable_views(tmp_path):
     assert r75["seeds"] == "0 1 2"
     assert r75["views_below_15db_mean"] == pytest.approx(1 / 3, abs=1e-3)
     assert r75["views_below_15db_max"] == 1
-    assert r75["psnr_mean_sd"] > 1  # the seed-0 dip makes the mean vary
+    assert r75["psnr_mean_sd"] > 1  # pokles pri seede 0 rozhýbe priemer / the seed-0 dip makes the mean vary
     assert rows[1]["psnr_mean_sd"] == 0
     v = next(v for v in per_view if v["n_train"] == 75 and v["image"] == "P1.JPG")
     assert v["psnr_range"] == pytest.approx(9.6) and v["below_15db_in"] == 1
@@ -45,6 +46,6 @@ def test_rejects_runs_with_different_training_images(tmp_path):
 
 def test_rejects_wrong_seed_label(tmp_path):
     make_run(tmp_path, "expC", 75, 0, [20])
-    make_run(tmp_path, "expS1", 75, 0, [20])  # seed env var did not take effect
+    make_run(tmp_path, "expS1", 75, 0, [20])  # premenná so seedom sa neprejavila / seed env var did not take effect
     with pytest.raises(AssertionError, match="seed"):
         summarize(find_runs(str(tmp_path / "input"), {0: "expC", 1: "expS1"}))

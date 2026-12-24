@@ -1,4 +1,13 @@
-"""Video upload and frame extraction.
+"""SK: Nahratie videa a extrakcia snímok.
+
+Metadáta sú iba v súboroch (bez tabuliek v databáze), cesty sú uvedené nižšie.
+
+Vybrané snímky idú do vstupného priečinka projektu a zapíšu sa ako riadky ProjectImage,
+preto ich zvyšok systému (vstupný ZIP, worker) vidí rovnako ako nahrané fotky.
+
+extract_frames() nezávisí od HTTP a dá sa volať aj z workera.
+
+EN: Video upload and frame extraction.
 
 Metadata is stored in files only (no DB tables):
     storage/projects/<project_id>/videos/<video_id>/source.<ext>
@@ -60,7 +69,7 @@ class InvalidVideoError(Exception):
     pass
 
 
-# ---------------------------------------------------------------- paths
+# ---------------------------------------------------------------- cesty / paths
 
 def get_video_directory(project_id, video_id) -> Path:
     return get_project_directory(project_id) / "videos" / str(video_id)
@@ -70,7 +79,7 @@ def frame_filename(video_id, frame_index: int) -> str:
     return f"vid_{str(video_id)[:8]}_f{frame_index:06d}.jpg"
 
 
-# ---------------------------------------------------------------- metadata
+# ---------------------------------------------------------------- metadáta / metadata
 
 def write_json_atomic(path: Path, data) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -95,7 +104,10 @@ def read_video_metadata(project_id, video_id) -> dict | None:
 
 
 def read_frames(project_id, video_id) -> list[dict]:
-    """Contents of frames.json, or [] if frames are not extracted yet."""
+    """SK: Obsah frames.json, alebo [], ak snímky ešte nie sú vybrané.
+
+    EN: Contents of frames.json, or [] if frames are not extracted yet.
+    """
     path = get_video_directory(project_id, video_id) / "frames.json"
     if not path.exists():
         return []
@@ -103,7 +115,10 @@ def read_frames(project_id, video_id) -> list[dict]:
 
 
 def videos_in_progress(project_id) -> list[str]:
-    """IDs of the project's videos whose frames are not extracted yet (status uploaded/extracting)."""
+    """SK: ID videí projektu, z ktorých snímky ešte nie sú vybrané (stav uploaded/extracting).
+
+    EN: IDs of the project's videos whose frames are not extracted yet (status uploaded/extracting).
+    """
     videos_directory = get_project_directory(project_id) / "videos"
     if not videos_directory.is_dir():
         return []
@@ -155,12 +170,16 @@ def recommend_frame_count(duration_s: float | None) -> dict:
             "seconds_per_frame": round(duration_s / count, 2)}
 
 
-# ---------------------------------------------------------------- upload
+# ---------------------------------------------------------------- nahratie / upload
 
 def save_upload_stream(source_file, destination: Path,
                        max_size: int | None = None) -> int:
-    """Copy an uploaded file in chunks. Deletes the partial file and raises
-    VideoTooLargeError when max_size is exceeded."""
+    """SK: Skopíruje nahraný súbor po častiach. Pri prekročení max_size
+    zmaže nedokončený súbor a vyhodí VideoTooLargeError.
+
+    EN: Copy an uploaded file in chunks. Deletes the partial file and raises
+    VideoTooLargeError when max_size is exceeded.
+    """
     if max_size is None:
         max_size = MAX_VIDEO_SIZE
 
@@ -196,8 +215,12 @@ def _parse_rate(value: str | None) -> float | None:
 
 
 def probe_video(path: Path) -> dict:
-    """Return duration_s, fps, width, height, total_frames of the first
-    video stream. Raises InvalidVideoError if there is no video stream."""
+    """SK: Vráti duration_s, fps, width, height a total_frames prvého
+    videoprúdu. Ak súbor videoprúd nemá, vyhodí InvalidVideoError.
+
+    EN: Return duration_s, fps, width, height, total_frames of the first
+    video stream. Raises InvalidVideoError if there is no video stream.
+    """
     command = [
         "ffprobe", "-v", "error",
         "-count_packets",
@@ -305,16 +328,21 @@ def register_video(project_id, video_id, upload_file,
     return metadata
 
 
-# ---------------------------------------------------------------- extraction
+# ---------------------------------------------------------------- extrakcia / extraction
 
 def select_frame_indices(total_frames: int, frame_count: int) -> list[int]:
-    """Exactly min(frame_count, total_frames) unique indices spread evenly
-    over the whole video (centre of each of n equal segments)."""
+    """SK: Presne min(frame_count, total_frames) rôznych indexov rozložených rovnomerne
+    po celom videu (stred každého z n rovnakých úsekov).
+
+    EN: Exactly min(frame_count, total_frames) unique indices spread evenly
+    over the whole video (centre of each of n equal segments).
+    """
     n = min(frame_count, total_frames)
     if n <= 0:
         return []
     # index_i = floor((i + 0.5) * T / n), in exact integer arithmetic.
-    # Step T/n >= 1, so indices are strictly increasing (unique).
+    # SK: Krok T/n >= 1, preto sú indexy ostro rastúce (bez opakovania).
+    # EN: Step T/n >= 1, so indices are strictly increasing (unique).
     return [((2 * i + 1) * total_frames) // (2 * n) for i in range(n)]
 
 
@@ -420,7 +448,9 @@ def extract_frames(project_id, video_id, session_factory=None) -> dict:
                 frame["sharpness"] = round(float(scores[frame_index]), 1)
             frames.append(frame)
 
-        # frames.json before the commit: a failed write must not leave DB rows
+        # SK: frames.json pred potvrdením: neúspešný zápis nesmie nechať v databáze riadky na snímky, ktoré obsluha
+        # chyby zmaže
+        # EN: frames.json before the commit: a failed write must not leave DB rows
         # pointing to frames that the error handler deletes
         write_json_atomic(video_directory / "frames.json", frames)
 
@@ -437,7 +467,7 @@ def extract_frames(project_id, video_id, session_factory=None) -> dict:
             except Exception:
                 db.rollback()
                 raise
-        moved_frames = []  # committed: the frames now belong to the project
+        moved_frames = []  # potvrdené: snímky odteraz patria projektu / committed: the frames now belong to the project
 
         return update_video_metadata(
             project_id, video_id,
