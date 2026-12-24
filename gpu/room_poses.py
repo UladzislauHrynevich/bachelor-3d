@@ -1,10 +1,19 @@
-"""Pózy kamier vlastnej izby s maskou obrazoviek a bez nej (COLMAP) a kontrola náklonu stola.
+"""SK: Pózy kamier vlastnej izby s maskou obrazoviek a bez nej (COLMAP) a kontrola náklonu stola.
 
 Prepis notebooku room-recolmap-masked (Kaggle, T4 x2, 23.12.2026, 4288 s; bočné náhľady vynechané).
+FEATURES=aliked zopakuje postup s príznakmi ALIKED a LightGlue (viď colmap_reference.py), aby sa zaregistrovalo viac
+snímok stien a stropu; výstup daj do iného priečinka.
 Varianty: mask / nomask × default / strict. Série X a Y používajú mask/sparse_default/0.
 
     pip install pycolmap-cuda12==4.2.1 scipy
     python gpu/room_poses.py snimky masky vystup [stara_rekonstrukcia/sparse/0]
+
+EN: Camera poses of the own room with and without a mask over the screens (COLMAP), and a check of the table tilt.
+
+Rewritten from the notebook room-recolmap-masked (Kaggle, T4 x2, 23 Dec 2026, 4288 s; side previews left out).
+FEATURES=aliked repeats the procedure with ALIKED features and LightGlue (see colmap_reference.py) to register more
+images of walls and the ceiling; use a different output folder. Variants: mask / nomask × default / strict. Series X
+and Y use mask/sparse_default/0.
 """
 import os
 import shutil
@@ -14,9 +23,11 @@ from pathlib import Path
 
 import numpy as np
 
+from colmap_reference import feature_options
 from room_level import cam_matrix, find_up, point_normals, unit
 
-# Čísla snímok videa b0c8b72a, na ktorých je daný nábytok
+# SK: Čísla snímok videa b0c8b72a, na ktorých je daný nábytok
+# EN: Frame numbers of the video b0c8b72a that show the given furniture
 GROUPS = {
     "desk": [(6650, 6900), (4250, 4450)],
     "bed+shelf A": [(2950, 3150), (3900, 4200), (6400, 6600), (7750, 8300)],
@@ -33,17 +44,21 @@ def step(mode, images, out, mask):
     out.mkdir(parents=True, exist_ok=True)
     db = out / "database.db"
     if mode == "match":
+        extraction, matching = feature_options(os.environ.get("FEATURES") or "sift")
         reader = pycolmap.ImageReaderOptions()
         if mask != "-":
             reader.mask_path = mask
-        pycolmap.extract_features(db, images, camera_mode=pycolmap.CameraMode.SINGLE, reader_options=reader)
-        pycolmap.match_exhaustive(db)
+        pycolmap.extract_features(db, images, camera_mode=pycolmap.CameraMode.SINGLE, reader_options=reader,
+                                  extraction_options=extraction)
+        pycolmap.match_exhaustive(db, matching_options=matching)
         return
     o = mapping_options(mode)
     sparse = out / f"sparse_{mode}"
     shutil.rmtree(sparse, ignore_errors=True)
     sparse.mkdir()
-    copy = out / f"{mode}.db"  # dva varianty bežia naraz, každý má vlastnú kópiu databázy
+    # SK: dva varianty bežia naraz, každý má vlastnú kópiu databázy
+    # EN: two variants run at once, each has its own copy of the database
+    copy = out / f"{mode}.db"
     shutil.copy(db, copy)
     models = pycolmap.incremental_mapping(copy, images, sparse, o)
     copy.unlink()
@@ -70,7 +85,10 @@ def angle(a, b):
 
 
 def load(path):
-    """Rekonštrukcia a pre každé číslo snímky otočenie kamery a body, ktoré vidí."""
+    """SK: Rekonštrukcia a pre každé číslo snímky otočenie kamery a body, ktoré vidí.
+
+    EN: The reconstruction and, for each frame number, the camera rotation and the points it sees.
+    """
     import pycolmap
 
     rec, cams = pycolmap.Reconstruction(str(path)), {}
@@ -81,7 +99,10 @@ def load(path):
 
 
 def measure(tag, path):
-    """Vypíše miestnu zvislicu pri každej skupine nábytku a uhly medzi skupinami."""
+    """SK: Vypíše miestnu zvislicu pri každej skupine nábytku a uhly medzi skupinami.
+
+    EN: Prints the local vertical at each group of furniture and the angles between the groups.
+    """
     rec, cams = load(path)
     frames = np.array(sorted(cams))
     ids = list(rec.points3D)
@@ -112,7 +133,10 @@ def measure(tag, path):
 
 
 def group_rotation(A, B, ref, g):
-    """O koľko stupňov je skupina g v B otočená oproti A po zarovnaní oboch podľa skupiny ref."""
+    """SK: O koľko stupňov je skupina g v B otočená oproti A po zarovnaní oboch podľa skupiny ref.
+
+    EN: By how many degrees group g is rotated in B against A after both are aligned by the group ref.
+    """
     def rel(ranges):
         fs = [f for a, b in ranges for f in A if a <= f <= b and f in B]
         u, _, v = np.linalg.svd(sum(B[f][0].T @ A[f][0] for f in fs))
@@ -123,7 +147,7 @@ def group_rotation(A, B, ref, g):
 
 
 def run(jobs, images, out):
-    """Dva kroky naraz, každý na jednej karte."""
+    """Dva kroky naraz, každý na jednej karte. / Two steps at once, each on its own card."""
     procs = [subprocess.Popen([sys.executable, __file__, "--step", mode, str(images), str(out / name), str(mask)],
                               env={**os.environ, "CUDA_VISIBLE_DEVICES": str(g % 2)}) for g, (mode, name, mask) in enumerate(jobs)]
     codes = [p.wait() for p in procs]

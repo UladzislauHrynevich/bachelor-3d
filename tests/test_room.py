@@ -1,4 +1,7 @@
-"""Skripty vlastnej izby (série V–Y) bez GPU: zoznam behov, zvislica, otočenie modelu, masky obrazoviek."""
+"""SK: Skripty vlastnej izby (série V–Y) bez GPU: zoznam behov, zvislica, otočenie modelu, masky obrazoviek.
+
+EN: Scripts of the own room (series V–Y) without a GPU: list of runs, vertical, model rotation, screen masks.
+"""
 import json
 import sys
 from pathlib import Path
@@ -8,7 +11,8 @@ import pytest
 from gpu import run_room
 
 np = pytest.importorskip("numpy")
-sys.path.insert(0, str(Path(run_room.__file__).parent))  # skripty v gpu/ sa importujú navzájom ako pri spustení
+# skripty v gpu/ sa importujú navzájom ako pri spustení / scripts in gpu/ import each other as when started
+sys.path.insert(0, str(Path(run_room.__file__).parent))
 
 from room_level import between, find_up, rotate, sh_basis, unit  # noqa: E402
 
@@ -25,11 +29,11 @@ e = os.environ
 
 def test_series_match_the_plan():
     s = run_room.SERIES
-    assert {k: len(v) for k, v in s.items()} == {"V": 9, "W": 6, "X": 2, "Y": 14}
-    # X a Y spolu: každé N a nastavenie so seedom 0 aj 1
+    assert {k: len(v) for k, v in s.items()} == {"V": 9, "W": 6, "X": 2, "Y": 14, "T": 8}
+    # X a Y spolu: každé N a nastavenie so seedom 0 aj 1 / X and Y together: every N and setting with seeds 0 and 1
     done = {(n, st, seed) for name, seed, n, st in s["X"] + s["Y"]}
     assert done == {(n, st, seed) for n in (0, 150, 100, 50) for st in ("", run_room.GROW) for seed in (0, 1)}
-    # poradie z logu Kaggle
+    # poradie z logu Kaggle / order from the Kaggle log
     assert [j[0] for j in s["Y"]][:8] == ["expY_base_n150_s0", "expY_grow4_n150_s0", "expY_base_n100_s0", "expY_grow4_n100_s0",
                                           "expY_base_n50_s0", "expY_grow4_n50_s0", "expY_base_nall_s1", "expY_grow4_nall_s1"]
 
@@ -44,6 +48,35 @@ def test_runner_passes_settings_and_prints_rows(tmp_path, monkeypatch, capsys):
     assert m["args"] == ["30000", "2", "1", "50"] and m["env"] == ["1", run_room.GROW, "1", False]
     rows = [r for r in capsys.readouterr().out.splitlines() if r.startswith("ROW|")]
     assert len(rows) == 6 and all(len(r.split("|")) == 14 for r in rows)
+
+
+def test_tuning_measures_only_validation_views():
+    assert all(job[4]["EVAL_SET"] == "val" for job in run_room.SERIES["T"])
+    assert {job[2] for job in run_room.SERIES["T"]} == {0, 50}
+    final = run_room.jobs_of("U:mcmc")
+    assert len(final) == 8 and all("EVAL_SET" not in job[4] and job[4]["DENSIFY"] == "mcmc" for job in final)
+    assert len(run_room.jobs_of("S:grow4")) == 6
+    with pytest.raises(KeyError):
+        run_room.jobs_of("U:unknown")
+
+
+def test_candidate_settings_reach_training_and_do_not_leak(tmp_path, monkeypatch):
+    fake = tmp_path / "train.py"
+    fake.write_text(FAKE_TRAIN.replace('"SPLITS_FILE" in e]', 'e.get("DENSIFY"), e.get("OPACITY_REG")]')
+                    .replace("psnr_test=20, ssim_test=.8", "eval_set='val', psnr_val=20, ssim_val=.8"))
+    monkeypatch.setattr(run_room, "TRAIN", fake)
+    monkeypatch.setenv("DENSIFY", "mcmc")
+    monkeypatch.setenv("DOWNSCALE", "4")
+    run_room.main("T", "sparse", "images", tmp_path / "out")
+
+    def env(name):
+        m = json.loads((tmp_path / "out" / name / "metrics.json").read_text())
+        assert m["args"][1] == "4"
+        return m["env"][3:]
+
+    assert env("expT_mcmc_n50_s0") == ["mcmc", None]
+    assert env("expT_grow4_nall_s0") == [None, None]
+    assert env("expT_grow4reg_nall_s0") == [None, "0.01"]
 
 
 def test_time_limit_stops_new_runs(tmp_path, monkeypatch, capsys):
@@ -72,7 +105,7 @@ def test_rotate_keeps_appearance():
     R = between(unit(np.array([.3, -1, .2])), np.array([0, -1., 0]))
     rotate(A, R)
     d = unit(rng.normal(size=(20, 3)))
-    # farba videná z otočeného smeru je rovnaká
+    # farba videná z otočeného smeru je rovnaká / the colour seen from the rotated direction is the same
     old = before[:, 9:54].reshape(5, 3, 15) @ sh_basis(d).T
     new = A[:, 9:54].reshape(5, 3, 15) @ sh_basis(d @ R.T).T
     assert np.allclose(old, new, atol=1e-4)

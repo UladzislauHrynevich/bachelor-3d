@@ -12,7 +12,7 @@ The system `python` has no pytest, so the tests run only from `.venv`. The video
 
 `pytest.ini` limits collection to the `tests/` folder (otherwise pytest tries to import `gpu/smoke_test.py`, which needs torch).
 
-Last run: **104 passed** (2026-12-24, new `test_room.py`: scripts of the room, series V–Y). Before: **98 passed** (2026-12-24, with `test_result_parts.py`: upload of the archive in parts, `test_splits_expf.py`: image sets of series F, `test_bench_render.py`: rendering benchmark). Before: **89 passed** (2026-12-22; new: `test_image_storage.py`: file name with the original photo name, the `frames.json` test in `test_video_upload.py`). Before: **86 passed** (2026-12-16; new: `test_review_fixes.py`: fixes from the review, `test_eval_seeds.py`, `test_worker_pipeline.py`, plus tests of `scene.ply`/CORS and of downloading the scene). Before: **64 passed** (2026-12-15, clean venv from `requirements.txt`, without `.env`; Python 3.13, fastapi 0.168.1, sqlalchemy 2.0.59). Before: **64 passed** (2026-12-04, after adding `test_render_server.py`). Before: **52 passed** (2026-11-25, after `test_splits.py`). Before: **47 passed** (2026-11-25, Python 3.14, fastapi 0.141.1, sqlalchemy 2.0.54, pytest 9.1.1, Arch Linux).
+Last run: **177 passed, 2 skipped** (2026-12-25, after merging frame selection, report and quality tools; skipped: no torch and no chisel on that machine). Before: **104 passed** (2026-12-24, new `test_room.py`: scripts of the room, series V–Y). Before: **98 passed** (2026-12-24, with `test_result_parts.py`: upload of the archive in parts, `test_splits_expf.py`: image sets of series F, `test_bench_render.py`: rendering benchmark). Before: **89 passed** (2026-12-22; new: `test_image_storage.py`: file name with the original photo name, the `frames.json` test in `test_video_upload.py`). Before: **86 passed** (2026-12-16; new: `test_review_fixes.py`: fixes from the review, `test_eval_seeds.py`, `test_worker_pipeline.py`, plus tests of `scene.ply`/CORS and of downloading the scene). Before: **64 passed** (2026-12-15, clean venv from `requirements.txt`, without `.env`; Python 3.13, fastapi 0.168.1, sqlalchemy 2.0.59). Before: **64 passed** (2026-12-04, after adding `test_render_server.py`). Before: **52 passed** (2026-11-25, after `test_splits.py`). Before: **47 passed** (2026-11-25, Python 3.14, fastapi 0.141.1, sqlalchemy 2.0.54, pytest 9.1.1, Arch Linux).
 
 ## How the test environment is built
 
@@ -48,8 +48,8 @@ Calls the functions of `backend/services/processing_service.py` directly.
 ### `tests/test_video_upload.py`: video upload and frame extraction
 - `select_frame_indices` (choice of frame numbers): the numbers are unique and evenly spaced (parametrized: 120/10, 120/120, 1000/300, 2001/2000, 37/10); never more than the video has frames.
 - `POST /projects/{id}/video`:
-  - извлекается ровно `frame_count` кадров; если просят больше, чем есть, берутся все; по умолчанию 300 (ограничено длиной тестового видео); максимум 2000;
-  - извлечённые кадры совпадают с выбранными номерами: для 3 кадров эталон декодируется отдельным вызовом `ffmpeg -vf select=eq(n,…)`, пиксели сравниваются побайтно;
+  - exactly `frame_count` frames are extracted; if more are requested than exist, all are taken; without `frame_count` the recommended number is used (1 frame per second, from 200 to 300, at most 3 frames per second for a short video); the maximum is 2000;
+  - the extracted frames match the chosen numbers: for 3 frames the reference is decoded by a separate `ffmpeg -vf select=eq(n,…)` call and the pixels are compared byte by byte;
   - not a video / a picture without a video stream → 400; `frame_count` out of range (0, 9, 2001, 5000) → 422; the file is too large (the limit is lowered to 1000 bytes in the test) → 413 and the file is deleted;
   - unknown project → 404;
   - rollback (`test_ffmpeg_failure_rolls_back`, despite its name, breaks the **database** after the extraction): status `failed`, the error text is stored, `input/` is empty, there are no `ProjectImage` records;
@@ -83,7 +83,20 @@ Needs `numpy` and `opencv-python-headless`; without numpy the whole file is skip
 - Rotating the model does not change the colour of the Gaussians (SH) and agrees with their orientation.
 - The mask finds a blue screen and does not cover the rest.
 
-## Что НЕ покрыто тестами (известные пробелы)
+### `tests/test_frame_selection.py`: choosing sharp video frames (`backend/services/frame_selection.py`)
+- In a video where only every tenth frame is sharp, the sharp ones are chosen; a static part keeps a single frame.
+- Through the API: files on disk match the frame numbers in `frames.json`; an unknown mode → 422.
+- A chosen frame is at most a quarter of a step from the uniform position; noise on a white wall does not count as a duplicate.
+
+### `tests/test_report.py`: reconstruction report (`GET /processing-jobs/{id}/report`)
+- Unregistered frames are grouped into video segments with times; the test worker's archive does not break the report.
+
+### `tests/test_geometry.py`, `tests/test_train_options.py`, `tests/test_colmap_options.py`: the `gpu/` scripts
+- Fog, holes and correct depth are told apart on simple depth maps.
+- The whole `train_3dgs.py` on a CPU with the real gsplat strategies and a simplified renderer: MCMC, absgrad, reset, validation views. Needs torch, gsplat and pycolmap, otherwise skipped. This does not check quality.
+- The whole `colmap_reference.py` on a synthetic scene (needs pycolmap and OpenCV).
+
+## What the tests do NOT cover (known gaps)
 
 | Part | Why it matters |
 |---|---|

@@ -1,9 +1,17 @@
 #!/bin/bash
-# Séria D (16.12.2026, Kaggle T4, 5 h 40 min): dá sa pri 50 snímkach kvalita vyrovnať nastavením zahusťovania (DefaultStrategy)?
+# SK: Séria D (16.12.2026, Kaggle T4, 5 h 40 min): dá sa pri 50 snímkach kvalita vyrovnať nastavením zahusťovania (DefaultStrategy)?
 #   G = grow_grad2d 0.0004, R = refine_stop_iter 7500, GR = oboje; seed 0, 1, 2; podmnožina "50" ako v sérii C.
 # Prepis bunky %%bash z notebooku na Kaggli. Bunka navyše dopĺňala do train_3dgs.py premenné SEED a STRATEGY (sed);
 # teraz sú priamo v skripte. OPACITY_RESET=0 zachováva vtedajšie správanie: gsplat 1.5.3 reset nevykonal.
-# V /kaggle/working musia byť train_3dgs.py a splits_uniform.json (= gpu/splits/south-building-uniform.json).
+# EN: Series D (16.12.2026, Kaggle T4, 5 h 40 min): can the quality at 50 images be recovered by the densification
+# settings (DefaultStrategy)? G = grow_grad2d 0.0004, R = refine_stop_iter 7500, GR = both; seeds 0, 1, 2; subset "50"
+# as in series C. Rewritten from a %%bash cell of the Kaggle notebook. The cell also added the variables SEED and
+# STRATEGY to train_3dgs.py (sed); now they are in the script. OPACITY_RESET=0 keeps the behaviour of that time: gsplat
+# 1.5.3 did not do the reset.
+# SK: V /kaggle/working musia byť train_3dgs.py, geometry.py a splits_uniform.json (=
+# gpu/splits/south-building-uniform.json).
+# EN: /kaggle/working must contain train_3dgs.py, geometry.py and splits_uniform.json (=
+# gpu/splits/south-building-uniform.json).
 W=${W:-/kaggle/working}
 IN=${IN:-/kaggle/input}
 mkdir -p $W/logs

@@ -98,7 +98,7 @@ def read_frames_json(tmp_path, project_id, video_id):
     return json.loads(path.read_text())
 
 
-# ------------------------------------------------------------------ unit
+# ------------------------------------------------------------------ jednotkové testy / unit
 
 @pytest.mark.parametrize("total,count", [(120, 10), (120, 120), (1000, 300),
                                          (2001, 2000), (37, 10)])
@@ -131,7 +131,7 @@ def test_extracts_exact_frame_count(api, test_video):
     assert body["status"] == "uploaded"
     video_id = body["video_id"]
 
-    # TestClient runs BackgroundTasks before returning
+    # TestClient spustí BackgroundTasks ešte pred návratom / TestClient runs BackgroundTasks before returning
     metadata = client.get(f"/projects/{project_id}/videos/{video_id}").json()
     assert metadata["status"] == "done", metadata["error"]
     assert metadata["error"] is None
@@ -140,6 +140,7 @@ def test_extracts_exact_frame_count(api, test_video):
     assert metadata["fps"] == pytest.approx(30)
     assert metadata["duration_s"] == pytest.approx(4, abs=0.1)
     assert metadata["requested_frame_count"] == 10
+    assert metadata["frame_count_source"] == "user"
     assert metadata["extracted_frame_count"] == 10
     assert metadata["original_filename"] == "clip.mp4"
     assert metadata["size_bytes"] == test_video.stat().st_size
@@ -160,7 +161,7 @@ def test_extracts_exact_frame_count(api, test_video):
     assert files == sorted(f["filename"] for f in frames)
     assert files[0] == f"vid_{video_id[:8]}_f{indices[0]:06d}.jpg"
     with Image.open(input_directory / files[0]) as image:
-        assert image.size == (320, 240)  # no resize
+        assert image.size == (320, 240)  # bez zmeny veľkosti / no resize
 
     with Session(engine) as db:
         rows = db.scalars(select(ProjectImage)).all()
@@ -183,15 +184,42 @@ def test_frame_count_above_total_extracts_all(api, test_video):
     assert [f["frame_index"] for f in frames] == list(range(TOTAL_FRAMES))
 
 
-def test_default_frame_count(api, test_video):
+@pytest.mark.parametrize("duration,count,basis", [
+    (268, 268, "standard"),     # prvé video izby, 4:28 / first room video, 4:28
+    (300, 300, "standard"),
+    (200, 200, "standard"),
+    (199, 200, "raised"),
+    (67, 200, "raised"),
+    (60, 180, "too_short"),
+    (30, 90, "too_short"),
+    (1, 10, "too_short"),       # nikdy menej než najmenší povolený počet / never below the smallest allowed number
+    (3600, 300, "capped"),
+    (None, 300, "unknown_duration"),
+])
+def test_recommended_frame_count(duration, count, basis):
+    r = video_service.recommend_frame_count(duration)
+    assert (r["frame_count"], r["basis"]) == (count, basis)
+
+
+def test_recommendation_is_available_before_upload(api):
+    client, _, _ = api
+    r = client.get("/videos/recommended-frame-count", params={"duration_s": 600})
+    assert r.json() == {"frame_count": 300, "basis": "capped", "seconds_per_frame": 2.0}
+    for bad in ("0", "-5", "nan", "inf", "abc"):
+        assert client.get("/videos/recommended-frame-count", params={"duration_s": bad}).status_code == 422
+
+
+def test_recommended_count_is_used_without_frame_count(api, test_video):
     client, engine, tmp_path = api
     project_id = create_project(engine, tmp_path)
 
     video_id = upload(client, project_id, test_video).json()["video_id"]
 
     metadata = client.get(f"/projects/{project_id}/videos/{video_id}").json()
-    assert metadata["requested_frame_count"] == video_service.DEFAULT_FRAME_COUNT
-    assert metadata["extracted_frame_count"] == TOTAL_FRAMES
+    assert metadata["requested_frame_count"] == 12  # 4 s, 3 snímky za sekundu / 4 s, 3 frames per second
+    assert metadata["extracted_frame_count"] == 12
+    assert metadata["frame_count_source"] == "recommended"
+    assert metadata["recommendation"]["basis"] == "too_short"
 
 
 def test_not_a_video_returns_400(api, tmp_path):
@@ -320,7 +348,10 @@ def test_frames_json_failure_leaves_no_images(api, test_video, monkeypatch):
 
 
 def test_extracted_frames_are_the_selected_frames(api, test_video, tmp_path):
-    """Compare extracted JPEGs with frames decoded directly by index."""
+    """SK: Porovná vybrané JPEG so snímkami dekódovanými priamo podľa indexu.
+
+    EN: Compare extracted JPEGs with frames decoded directly by index.
+    """
     client, engine, _ = api
     project_id = create_project(engine, tmp_path)
 
@@ -368,7 +399,7 @@ def test_max_frame_count_2000(api, tmp_path):
     assert len(list((tmp_path / project_id / "input").iterdir())) == 2000
 
 
-# ------------------------------------------------------------------ frames API
+# ------------------------------------------------------------------ API snímok / frames API
 
 def upload_done(client, project_id, video_path, frame_count=10):
     video_id = upload(client, project_id, video_path, frame_count).json()["video_id"]
@@ -425,10 +456,12 @@ def test_get_frame_file(api, test_video):
     "..%2Fvideos",
     "..%2F..%2Fvideo.json",
     "%2E%2E%2F%2E%2E%2Fvideo.json",
-    "%2E%2E",               # ".." (literal ".." is normalised away by the client)
+    # ".." (doslovné ".." klient sám zjednoduší) / ".." (literal ".." is normalised away by the client)
+    "%2E%2E",
     "%2Fetc%2Fpasswd",
     "..%5C..%5Cvideo.json",
-    "other.jpg",            # exists in input/, but not a frame of this video
+    # v input/ existuje, ale nie je snímkou tohto videa / exists in input/, but not a frame of this video
+    "other.jpg",
     "vid_00000000_f000000.jpg",
 ])
 def test_get_frame_rejects_unlisted_and_traversal(api, test_video, filename):
@@ -447,7 +480,10 @@ def test_get_frame_rejects_unlisted_and_traversal(api, test_video, filename):
 
 
 def test_get_frame_rejects_traversal_even_if_listed(api, test_video):
-    """Defence in depth: a tampered frames.json must not allow escaping input/."""
+    """SK: Druhá poistka: upravený frames.json nesmie dovoliť únik z input/.
+
+    EN: Defence in depth: a tampered frames.json must not allow escaping input/.
+    """
     client, engine, tmp_path = api
     project_id = create_project(engine, tmp_path)
     video_id = upload_done(client, project_id, test_video)
