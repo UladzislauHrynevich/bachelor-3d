@@ -79,12 +79,16 @@ BACKEND_URL=<address> WORKER_TOKEN=<string> WORKER_PIPELINE=3dgs python -m backe
 | `WORKER_TOKEN` | backend and worker | if set, `claim`, `result`, `complete`, `fail` and `GET /projects/{id}/input` require `Authorization: Bearer <token>`; without it everything is open (locally, tests) |
 | `JOB_STALE_HOURS` | backend | a job that is `processing` for longer than this (12 h by default, the limit of a Kaggle session) goes back to the queue at the next `claim`, and the old result is deleted |
 | `BACKEND_URL`, `WORKER_WORKSPACE` | worker | backend address, working folder |
-| `WORKER_PIPELINE` | воркер | `test` (по умолчанию) — только `metadata.json`; `3dgs` — `backend/worker/pipeline.py`: `gpu/colmap_reference.py` → самая большая модель → `gpu/train_3dgs.py` |
-| `TRAIN_STEPS`, `TRAIN_DOWNSCALE` | воркер | 30000 и 4 — как в экспериментах |
+| `WORKER_PIPELINE` | worker | `test` (default): only `metadata.json`; `3dgs`: `backend/worker/pipeline.py`: `gpu/colmap_reference.py` → the largest model → `gpu/train_3dgs.py` |
+| `TRAIN_STEPS`, `TRAIN_DOWNSCALE` | worker | 30000 and `auto` (long side about 1000 px: 1080p → 2, 4K → 4) |
+| `STRATEGY` | worker | default `{"grow_grad2d": 0.0004}`, the best setting tested so far (series G and X) |
+| `DENSIFY`, `OPACITY_REG`, `SCALE_REG` | worker | densification method `default` / `mcmc` and regularizers, described in `gpu/train_3dgs.py`; not yet tested on a GPU |
+| `FEATURES` | worker | `sift` (default) or `aliked` for low-texture scenes; `aliked` is untested |
+| `LEVEL_SCENE` | worker | `1`: the finished scene is rotated upright, the rotation is stored in `scene_transform.json` |
 
 The ready notebook for Colab is `gpu/colab_worker.ipynb`. The worker sends the archive in parts of 50 MB (`POST /processing-jobs/{id}/result/parts`): after an interruption only one part is repeated.
 
-`result.zip` при `3dgs`: `point_cloud.ply`, `metrics.json`, `renders/*.png`, `colmap_run.json`, `logs/colmap.log`, `logs/train.log`.
+`result.zip` for `3dgs`: `point_cloud.ply`, `metrics.json`, `renders/*.png`, `colmap_run.json`, `scene_transform.json`, `logs/colmap.log`, `logs/train.log`, `logs/level.log`.
 
 Verified: the whole path with `WORKER_PIPELINE=test` and a token (backend on SQLite, worker over HTTP: 401 without a token, claim → input.zip → result → completed). The `3dgs` pipeline is checked by tests with both GPU steps replaced (`tests/test_worker_pipeline.py`); **it has not run on a real GPU yet.**
 

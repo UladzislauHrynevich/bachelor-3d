@@ -1,11 +1,19 @@
-"""Zvislý smer scény a vyrovnanie modelu (vlastná izba, séria X a Y).
+"""SK: Zvislý smer scény a vyrovnanie modelu (vlastná izba, séria X a Y).
 
 COLMAP volí osi sveta ľubovoľne, preto je scéna naklonená. Zvislica sa hľadá z normál plôch: podlaha a stoly sú
 na ňu kolmé, steny s ňou rovnobežné. Vyrovnaný .ply slúži len na prezeranie, metriky sa počítajú pred otočením.
 Prepis kódu z notebookov expx-room-fixed-poses a room-recolmap-masked (Kaggle, 23.12.2026).
 
-    python gpu/room_level.py sparse/0 point_cloud.ply level_model.ply
+    python gpu/room_level.py sparse/0 point_cloud.ply level_model.ply [transform.json]
+
+EN: Vertical direction of the scene and levelling of the model (own room, series X and Y).
+
+COLMAP picks the world axes arbitrarily, so the scene is tilted. The vertical is found from surface normals: the
+floor and tables are perpendicular to it, walls are parallel. The levelled .ply is for viewing only, metrics are
+computed before the rotation. Rewritten from the notebooks expx-room-fixed-poses and room-recolmap-masked (Kaggle, 23
+Dec 2026).
 """
+import json
 import sys
 from pathlib import Path
 
@@ -17,7 +25,10 @@ def unit(v):
 
 
 def between(a, b):
-    """Najmenšie otočenie, ktoré prevedie smer a na smer b."""
+    """SK: Najmenšie otočenie, ktoré prevedie smer a na smer b.
+
+    EN: The smallest rotation that turns direction a into direction b.
+    """
     a, b = unit(a), unit(b)
     v = np.cross(a, b)
     K = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
@@ -25,7 +36,7 @@ def between(a, b):
 
 
 def cone(u, deg, n, rng):
-    """n náhodných smerov do deg stupňov od u."""
+    """n náhodných smerov do deg stupňov od u. / n random directions within deg degrees of u."""
     t = np.radians(deg) * np.sqrt(rng.random(n))
     p = rng.random(n) * 2 * np.pi
     v = np.stack([np.sin(t) * np.cos(p), np.sin(t) * np.sin(p), np.cos(t)], 1)
@@ -33,7 +44,10 @@ def cone(u, deg, n, rng):
 
 
 def find_up(N, w, u0, deg=25, seed=0, tol=4):
-    """Smer blízko u0, s ktorým sú normály N (váhy w) rovnobežné (podlaha, stoly) alebo naň kolmé (steny)."""
+    """SK: Smer blízko u0, s ktorým sú normály N (váhy w) rovnobežné (podlaha, stoly) alebo naň kolmé (steny).
+
+    EN: Direction near u0 to which the normals N (weights w) are parallel (floor, tables) or perpendicular (walls).
+    """
     rng = np.random.default_rng(seed)
     if len(N) > 40000:
         i = rng.choice(len(N), 40000, p=w / w.sum())
@@ -54,7 +68,10 @@ def find_up(N, w, u0, deg=25, seed=0, tol=4):
 
 
 def sh_basis(d):
-    """Reálne sférické harmonické stupňa 1 až 3 v poradí a so znamienkami 3DGS."""
+    """SK: Reálne sférické harmonické stupňa 1 až 3 v poradí a so znamienkami 3DGS.
+
+    EN: Real spherical harmonics of degree 1 to 3 in the order and with the signs of 3DGS.
+    """
     x, y, z = d.T
     xx, yy, zz = x * x, y * y, z * z
     return np.stack([
@@ -68,7 +85,10 @@ def sh_basis(d):
 
 
 def rotate(A, R):
-    """Otočí na mieste maticu .ply so 62 stĺpcami (formát INRIA): polohy, SH koeficienty a kvaternióny."""
+    """SK: Otočí na mieste maticu .ply so 62 stĺpcami (formát INRIA): polohy, SH koeficienty a kvaternióny.
+
+    EN: Rotates a 62-column .ply matrix in place (INRIA format): positions, SH coefficients and quaternions.
+    """
     A[:, :3] = A[:, :3] @ R.T
     d = unit(np.random.default_rng(0).normal(size=(400, 3)))
     D = np.linalg.pinv(sh_basis(d @ R.T)) @ sh_basis(d)
@@ -82,7 +102,11 @@ def rotate(A, R):
 
 
 def point_normals(xyz, track_len):
-    """Normály riedkych bodov z 14 najbližších susedov a váhy: rovinné okolie, stopa aspoň 3, nie osamelé body."""
+    """SK: Normály riedkych bodov z 14 najbližších susedov a váhy: rovinné okolie, stopa aspoň 3, nie osamelé body.
+
+    EN: Normals of the sparse points from the 14 nearest neighbours and weights: flat surroundings, track of at least 3,
+    no isolated points.
+    """
     from scipy.spatial import cKDTree
 
     d, nn = cKDTree(xyz).query(xyz, k=14)
@@ -93,12 +117,16 @@ def point_normals(xyz, track_len):
 
 
 def cam_matrix(image):
-    M = image.cam_from_world  # vlastnosť alebo metóda podľa verzie pycolmap
+    # vlastnosť alebo metóda podľa verzie pycolmap / property or method depending on the pycolmap version
+    M = image.cam_from_world
     return (M() if callable(M) else M).matrix()
 
 
 def scene_up(sparse_dir):
-    """Zvislica celej scény; východiskom je mediánový smer „hore“ kamier."""
+    """SK: Zvislica celej scény; východiskom je mediánový smer „hore“ kamier.
+
+    EN: Vertical of the whole scene; it starts from the median "up" direction of the cameras.
+    """
     import pycolmap
 
     rec = pycolmap.Reconstruction(str(sparse_dir))
@@ -119,4 +147,7 @@ def level_ply(src, dst, R):
 if __name__ == "__main__":
     up, score = scene_up(sys.argv[1])
     print("UP", up.round(4), "score", round(score, 3))
-    level_ply(sys.argv[2], sys.argv[3], between(up, np.array([0, -1., 0])))
+    R = between(up, np.array([0, -1., 0]))
+    level_ply(sys.argv[2], sys.argv[3], R)
+    if len(sys.argv) > 4:  # x_vyrovnané = R @ x_colmap / x_levelled = R @ x_colmap
+        Path(sys.argv[4]).write_text(json.dumps({"levelled": True, "rotation": R.tolist(), "score": round(score, 3)}))

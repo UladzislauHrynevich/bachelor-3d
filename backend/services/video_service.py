@@ -1,4 +1,13 @@
-"""Video upload and frame extraction.
+"""SK: Nahratie videa a extrakcia snímok.
+
+Metadáta sú iba v súboroch (bez tabuliek v databáze), cesty sú uvedené nižšie.
+
+Vybrané snímky idú do vstupného priečinka projektu a zapíšu sa ako riadky ProjectImage,
+preto ich zvyšok systému (vstupný ZIP, worker) vidí rovnako ako nahrané fotky.
+
+extract_frames() nezávisí od HTTP a dá sa volať aj z workera.
+
+EN: Video upload and frame extraction.
 
 Metadata is stored in files only (no DB tables):
     storage/projects/<project_id>/videos/<video_id>/source.<ext>
@@ -25,12 +34,29 @@ from uuid import UUID
 from backend.database.database import SessionLocal
 from backend.database.models import ProjectImage
 from backend.project_manager import get_project_directory
+from backend.services import frame_selection
 
 
-DEFAULT_FRAME_COUNT = 300
 MIN_FRAME_COUNT = 10
 MAX_FRAME_COUNT = 2000
 MAX_VIDEO_SIZE = 2 * 1024 ** 3  # 2 GB
+
+# SK: Odporúčaný počet snímok je orientačné pravidlo, nie vypočítané optimum. Obe videá izby boli spracované s jednou
+# snímkou za sekundu. Z 200 snímok ostane na tréning asi 150: COLMAP zaradil 87 % snímok izby a každá ôsma z nich je
+# testovací pohľad. V izbe bolo 150 trénovacích snímok o 1,1 dB horších než všetkých 228 a 100 snímok o 3,1 dB (séria
+# Y); na South Building sa do 100 snímok významná strata nenašla. Nad 300 snímok sa nič nemeralo a čas úplného párovania
+# rastie so štvorcom ich počtu.
+# EN: Recommended number of frames: a rule of thumb, not a computed optimum. One frame per second is how both room
+# videos were processed. About 200 extracted frames leave 150 for training: COLMAP placed 87 % of the room frames and
+# every 8th of them is a test view. In the room 150 training images were 1.1 dB worse than all 228, and 100 images 3.1
+# dB worse (series Y); on South Building no significant loss was found down to 100. Above 300 frames nothing was
+# measured and the time of exhaustive matching grows with the square.
+RECOMMENDED_FRAMES_PER_SECOND = 1
+RECOMMENDED_MIN = 200
+RECOMMENDED_MAX = 300
+# SK: hustejší výber z krátkeho videa dá takmer rovnaké susedné snímky (odhad)
+# EN: denser sampling of a short video gives nearly identical neighbours (estimate)
+MAX_FRAMES_PER_SECOND = 3
 
 CHUNK_SIZE = 1024 * 1024  # 1 MB
 
@@ -43,7 +69,7 @@ class InvalidVideoError(Exception):
     pass
 
 
-# ---------------------------------------------------------------- paths
+# ---------------------------------------------------------------- cesty / paths
 
 def get_video_directory(project_id, video_id) -> Path:
     return get_project_directory(project_id) / "videos" / str(video_id)
@@ -53,7 +79,7 @@ def frame_filename(video_id, frame_index: int) -> str:
     return f"vid_{str(video_id)[:8]}_f{frame_index:06d}.jpg"
 
 
-# ---------------------------------------------------------------- metadata
+# ---------------------------------------------------------------- metadáta / metadata
 
 def write_json_atomic(path: Path, data) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -78,7 +104,10 @@ def read_video_metadata(project_id, video_id) -> dict | None:
 
 
 def read_frames(project_id, video_id) -> list[dict]:
-    """Contents of frames.json, or [] if frames are not extracted yet."""
+    """SK: Obsah frames.json, alebo [], ak snímky ešte nie sú vybrané.
+
+    EN: Contents of frames.json, or [] if frames are not extracted yet.
+    """
     path = get_video_directory(project_id, video_id) / "frames.json"
     if not path.exists():
         return []
@@ -86,7 +115,10 @@ def read_frames(project_id, video_id) -> list[dict]:
 
 
 def videos_in_progress(project_id) -> list[str]:
-    """IDs of the project's videos whose frames are not extracted yet (status uploaded/extracting)."""
+    """SK: ID videí projektu, z ktorých snímky ešte nie sú vybrané (stav uploaded/extracting).
+
+    EN: IDs of the project's videos whose frames are not extracted yet (status uploaded/extracting).
+    """
     videos_directory = get_project_directory(project_id) / "videos"
     if not videos_directory.is_dir():
         return []
@@ -107,12 +139,47 @@ def update_video_metadata(project_id, video_id, **fields) -> dict:
     return metadata
 
 
-# ---------------------------------------------------------------- upload
+# ---------------------------------------------------------------- odporúčanie / recommendation
+
+def recommend_frame_count(duration_s: float | None) -> dict:
+    """SK: Odporúčaný počet snímok pre video danej dĺžky.
+
+    basis hovorí, ktorá časť pravidla rozhodla: standard (jedna snímka za sekundu), raised (krátke video, hustejší
+    výber), too_short (aj tak menej než RECOMMENDED_MIN), capped (dlhé video), unknown_duration (použije sa
+    RECOMMENDED_MAX).
+
+    EN: Recommended number of frames for a video of the given length.
+
+    basis says which part of the rule decided:
+    standard (one frame per second), raised (short video, sampled more densely),
+    too_short (even so fewer than RECOMMENDED_MIN), capped (long video),
+    unknown_duration (RECOMMENDED_MAX is used)."""
+    if not duration_s or duration_s <= 0:
+        return {"frame_count": RECOMMENDED_MAX, "basis": "unknown_duration",
+                "seconds_per_frame": None}
+
+    count = int(duration_s * RECOMMENDED_FRAMES_PER_SECOND + 0.5)
+    basis = "standard"
+    if count > RECOMMENDED_MAX:
+        count, basis = RECOMMENDED_MAX, "capped"
+    elif count < RECOMMENDED_MIN:
+        densest = max(MIN_FRAME_COUNT, int(duration_s * MAX_FRAMES_PER_SECOND))
+        count = min(RECOMMENDED_MIN, densest)
+        basis = "raised" if count == RECOMMENDED_MIN else "too_short"
+    return {"frame_count": count, "basis": basis,
+            "seconds_per_frame": round(duration_s / count, 2)}
+
+
+# ---------------------------------------------------------------- nahratie / upload
 
 def save_upload_stream(source_file, destination: Path,
                        max_size: int | None = None) -> int:
-    """Copy an uploaded file in chunks. Deletes the partial file and raises
-    VideoTooLargeError when max_size is exceeded."""
+    """SK: Skopíruje nahraný súbor po častiach. Pri prekročení max_size
+    zmaže nedokončený súbor a vyhodí VideoTooLargeError.
+
+    EN: Copy an uploaded file in chunks. Deletes the partial file and raises
+    VideoTooLargeError when max_size is exceeded.
+    """
     if max_size is None:
         max_size = MAX_VIDEO_SIZE
 
@@ -148,8 +215,12 @@ def _parse_rate(value: str | None) -> float | None:
 
 
 def probe_video(path: Path) -> dict:
-    """Return duration_s, fps, width, height, total_frames of the first
-    video stream. Raises InvalidVideoError if there is no video stream."""
+    """SK: Vráti duration_s, fps, width, height a total_frames prvého
+    videoprúdu. Ak súbor videoprúd nemá, vyhodí InvalidVideoError.
+
+    EN: Return duration_s, fps, width, height, total_frames of the first
+    video stream. Raises InvalidVideoError if there is no video stream.
+    """
     command = [
         "ffprobe", "-v", "error",
         "-count_packets",
@@ -209,9 +280,14 @@ def probe_video(path: Path) -> dict:
 
 
 def register_video(project_id, video_id, upload_file,
-                   requested_frame_count: int) -> dict:
-    """Save the uploaded video, probe it and write video.json (status
-    'uploaded'). On any error the video directory is removed."""
+                   requested_frame_count: int | None = None,
+                   selection: str = "uniform") -> dict:
+    """SK: Uloží nahrané video, zistí jeho vlastnosti a zapíše video.json (stav 'uploaded'). Bez requested_frame_count
+    sa použije odporúčaný počet. Pri chybe sa priečinok videa odstráni.
+
+    EN: Save the uploaded video, probe it and write video.json (status
+    'uploaded'). Without requested_frame_count the recommended number is used.
+    On any error the video directory is removed."""
     video_directory = get_video_directory(project_id, video_id)
     original_filename = upload_file.filename or ""
     suffix = Path(original_filename).suffix.lower()
@@ -222,6 +298,7 @@ def register_video(project_id, video_id, upload_file,
     try:
         size_bytes = save_upload_stream(upload_file.file, source_path)
         probe = probe_video(source_path)
+        recommendation = recommend_frame_count(probe["duration_s"])
 
         metadata = {
             "video_id": str(video_id),
@@ -230,7 +307,14 @@ def register_video(project_id, video_id, upload_file,
             "source_file": source_path.name,
             "size_bytes": size_bytes,
             **probe,
-            "requested_frame_count": requested_frame_count,
+            "requested_frame_count": (
+                requested_frame_count or recommendation["frame_count"]
+            ),
+            "frame_count_source": (
+                "user" if requested_frame_count else "recommended"
+            ),
+            "recommendation": recommendation,
+            "frame_selection": selection,
             "extracted_frame_count": 0,
             "status": "uploaded",
             "error": None,
@@ -244,16 +328,21 @@ def register_video(project_id, video_id, upload_file,
     return metadata
 
 
-# ---------------------------------------------------------------- extraction
+# ---------------------------------------------------------------- extrakcia / extraction
 
 def select_frame_indices(total_frames: int, frame_count: int) -> list[int]:
-    """Exactly min(frame_count, total_frames) unique indices spread evenly
-    over the whole video (centre of each of n equal segments)."""
+    """SK: Presne min(frame_count, total_frames) rôznych indexov rozložených rovnomerne
+    po celom videu (stred každého z n rovnakých úsekov).
+
+    EN: Exactly min(frame_count, total_frames) unique indices spread evenly
+    over the whole video (centre of each of n equal segments).
+    """
     n = min(frame_count, total_frames)
     if n <= 0:
         return []
     # index_i = floor((i + 0.5) * T / n), in exact integer arithmetic.
-    # Step T/n >= 1, so indices are strictly increasing (unique).
+    # SK: Krok T/n >= 1, preto sú indexy ostro rastúce (bez opakovania).
+    # EN: Step T/n >= 1, so indices are strictly increasing (unique).
     return [((2 * i + 1) * total_frames) // (2 * n) for i in range(n)]
 
 
@@ -276,9 +365,8 @@ def build_select_expression(total_frames: int, count: int) -> str:
     )
 
 
-def _run_ffmpeg_select(source: Path, total_frames: int, count: int,
+def _run_ffmpeg_select(source: Path, select_expr: str,
                        output_directory: Path) -> None:
-    select_expr = build_select_expression(total_frames, count)
     command = [
         "ffmpeg", "-v", "error", "-nostdin", "-y",
         "-i", str(source),
@@ -292,7 +380,11 @@ def _run_ffmpeg_select(source: Path, total_frames: int, count: int,
 
 
 def extract_frames(project_id, video_id, session_factory=None) -> dict:
-    """Extract evenly spaced frames into <project>/input, write frames.json,
+    """SK: Extrahuje vybrané snímky do <project>/input, zapíše frames.json a v jednej transakcii vytvorí riadky
+    ProjectImage. Pri chybe sa všetko vráti späť, vytvorené snímky sa zmažú a stav bude 'failed'. Vracia konečné
+    metadáta videa.
+
+    EN: Extract the selected frames into <project>/input, write frames.json,
     create ProjectImage rows in one transaction. On failure everything is
     rolled back, created frames are deleted and status becomes 'failed'.
     Returns the final video metadata."""
@@ -316,11 +408,23 @@ def extract_frames(project_id, video_id, session_factory=None) -> dict:
             metadata["total_frames"], metadata["requested_frame_count"]
         )
 
+        # SK: videá nahrané pred pridaním tejto voľby nemajú frame_selection
+        # EN: videos uploaded before the option existed have no frame_selection
+        scores, dropped = None, 0
+        if metadata.get("frame_selection") == "sharp":
+            scores, thumbnails = frame_selection.measure_video(source)
+            indices, dropped = frame_selection.choose_frames(
+                indices, scores, thumbnails
+            )
+            select_expr = frame_selection.list_expression(indices)
+        else:
+            select_expr = build_select_expression(
+                metadata["total_frames"], len(indices)
+            )
+
         shutil.rmtree(tmp_directory, ignore_errors=True)
         tmp_directory.mkdir(parents=True)
-        _run_ffmpeg_select(
-            source, metadata["total_frames"], len(indices), tmp_directory
-        )
+        _run_ffmpeg_select(source, select_expr, tmp_directory)
 
         produced = sorted(tmp_directory.glob("*.jpg"))
         if len(produced) != len(indices):
@@ -335,13 +439,18 @@ def extract_frames(project_id, video_id, session_factory=None) -> dict:
             destination = input_directory / frame_filename(video_id, frame_index)
             shutil.move(path, destination)
             moved_frames.append(destination)
-            frames.append({
+            frame = {
                 "filename": destination.name,
                 "frame_index": frame_index,
                 "timestamp_s": round(frame_index / fps, 6) if fps else None,
-            })
+            }
+            if scores is not None:
+                frame["sharpness"] = round(float(scores[frame_index]), 1)
+            frames.append(frame)
 
-        # frames.json before the commit: a failed write must not leave DB rows
+        # SK: frames.json pred potvrdením: neúspešný zápis nesmie nechať v databáze riadky na snímky, ktoré obsluha
+        # chyby zmaže
+        # EN: frames.json before the commit: a failed write must not leave DB rows
         # pointing to frames that the error handler deletes
         write_json_atomic(video_directory / "frames.json", frames)
 
@@ -358,11 +467,12 @@ def extract_frames(project_id, video_id, session_factory=None) -> dict:
             except Exception:
                 db.rollback()
                 raise
-        moved_frames = []  # committed: the frames now belong to the project
+        moved_frames = []  # potvrdené: snímky odteraz patria projektu / committed: the frames now belong to the project
 
         return update_video_metadata(
             project_id, video_id,
-            status="done", extracted_frame_count=len(frames), error=None,
+            status="done", extracted_frame_count=len(frames),
+            dropped_duplicates=dropped, error=None,
         )
 
     except Exception as error:
