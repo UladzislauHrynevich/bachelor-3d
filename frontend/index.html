@@ -131,6 +131,10 @@
         <input id="frame-count" type="number" min="10" max="2000" step="1" value="300">
         <button id="video-upload" disabled>Загрузить видео</button>
       </div>
+      <div class="row">
+        <input id="frame-sharp" type="checkbox">
+        <label for="frame-sharp">Брать самые резкие кадры, почти одинаковые пропускать</label>
+      </div>
       <div class="row" id="video-progress-row" hidden>
         <progress id="video-progress" max="100" value="0"></progress>
         <span id="video-progress-text" class="muted mono"></span>
@@ -175,6 +179,7 @@
       <div class="row" id="job-result" hidden>
         <a id="job-result-link" href="#">Скачать result.zip</a>
       </div>
+      <dl class="info" id="job-report" hidden></dl>
     </div>
     <div id="process-msg" class="msg"></div>
   </section>
@@ -290,6 +295,7 @@ function setProject(id) {
   $("frames-block").hidden = true;
   $("frames-grid").replaceChildren();
   $("job-info").hidden = true;
+  $("job-report").hidden = true;
 
   if (!id) return;
   const lastVideo = store.get(`lastVideo:${id}`);
@@ -408,6 +414,7 @@ $("video-upload").addEventListener("click", async () => {
   const form = new FormData();
   form.append("video", file, file.name);
   form.append("frame_count", String(frameCount));
+  form.append("frame_selection", $("frame-sharp").checked ? "sharp" : "uniform");
 
   const btn = $("video-upload");
   const row = $("video-progress-row");
@@ -455,7 +462,8 @@ function renderVideo(v) {
   $("vi-fps").textContent = fmtNumber(v.fps, 3);
   $("vi-res").textContent = v.width && v.height ? `${v.width} × ${v.height}` : "—";
   $("vi-total").textContent = v.total_frames ?? "—";
-  $("vi-extracted").textContent = `${v.extracted_frame_count} из запрошенных ${v.requested_frame_count}`;
+  $("vi-extracted").textContent = `${v.extracted_frame_count} из запрошенных ${v.requested_frame_count}`
+    + (v.dropped_duplicates ? `, почти одинаковых пропущено: ${v.dropped_duplicates}` : "");
   $("vi-error").textContent = v.error || "";
 }
 
@@ -535,6 +543,48 @@ $("process-start").addEventListener("click", async () => {
   }
 });
 
+function fmtVideoTime(seconds) {
+  const s = Math.round(seconds);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+function fmtMinutes(seconds) {
+  return seconds == null ? "—" : Math.round(seconds / 60);
+}
+
+function gapText(gap) {
+  const where = gap.start_s == null ? `${gap.first} … ${gap.last}`
+    : `${fmtVideoTime(gap.start_s)}–${fmtVideoTime(gap.end_s)}`;
+  return `${where} (кадров: ${gap.images})`;
+}
+
+// Отчёт есть только у задач с реконструкцией; у тестового воркера показывать нечего.
+async function showReport(jobId, gen) {
+  let r;
+  try {
+    r = await api("GET", `/processing-jobs/${encodeURIComponent(jobId)}/report`);
+  } catch (e) {
+    return;
+  }
+  if (gen !== generation || r.registered_images == null) return;
+  const rows = [
+    ["Камеры", `${r.registered_images} из ${r.input_images}`],
+    ["Не вошли в сцену", r.gaps.length ? r.gaps.map(gapText).join(", ") + ". Эти места стоит доснять." : "—"],
+    ["PSNR / SSIM", `${fmtNumber(r.psnr)} dB / ${fmtNumber(r.ssim, 3)}`],
+    ["Туман перед точками", r.fog_share == null ? "—" : `${fmtNumber(r.fog_share * 100, 1)} %`],
+    ["Гауссиан", r.gaussians == null ? "—" : r.gaussians.toLocaleString()],
+    ["COLMAP / обучение", `${fmtMinutes(r.colmap_time_s)} / ${fmtMinutes(r.train_time_s)} мин`],
+  ];
+  $("job-report").replaceChildren(...rows.flatMap(([name, value]) => {
+    const dt = document.createElement("dt");
+    const dd = document.createElement("dd");
+    dt.textContent = name;
+    dd.textContent = value;
+    return [dt, dd];
+  }));
+  $("job-report").hidden = false;
+}
+
 async function pollJob(jobId, gen) {
   const msg = $("process-msg");
   while (gen === generation) {
@@ -555,7 +605,10 @@ async function pollJob(jobId, gen) {
     $("job-result").hidden = job.status !== "completed";
     $("job-result-link").href = `/processing-jobs/${encodeURIComponent(job.id)}/result`;
 
-    if (job.status === "completed") return setMsg(msg, "Обработка завершена", "ok");
+    if (job.status === "completed") {
+      setMsg(msg, "Обработка завершена", "ok");
+      return showReport(job.id, gen);
+    }
     if (job.status === "failed") return setMsg(msg, "Обработка завершилась ошибкой", "err");
     if (job.status === "pending") setMsg(msg, "Ожидает воркер (pending)", "info");
     if (job.status === "processing") setMsg(msg, "Воркер обрабатывает задачу…", "info");
