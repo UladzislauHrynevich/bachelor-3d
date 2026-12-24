@@ -28,6 +28,8 @@
     #hud { position: absolute; top: 8px; left: 8px; font: 12px monospace; background: #000a; padding: 3px 6px; pointer-events: none; }
     input[type=number], input[type=text], select { width: 100%; box-sizing: border-box; background: #222; color: #ddd; border: 1px solid #444; }
     #remote { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+    #overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    #people { margin-top: 6px; overflow-wrap: anywhere; }
     small { color: #888; display: block; margin-top: 4px; }
     .dragover #drop { background: #2a5bd733; color: #fff; }
     [hidden] { display: none !important; } /* #drop sets display: grid, which would override the hidden attribute */
@@ -60,6 +62,14 @@
       <small>Сервер: python gpu/render_server.py … --tunnel; ссылку на вьюер он печатает при старте. Размер — доля окна, отправляемая на сервер.</small>
     </fieldset>
     <fieldset>
+      <legend>Вместе</legend>
+      <label>имя <input type="text" id="nickname" maxlength="24" placeholder="Гость" /></label>
+      <button id="join">Войти</button>
+      <button id="unmark" class="secondary" disabled>Убрать метку</button>
+      <div id="people"></div>
+      <small>Все, кто открыл ссылку «SPOLOČNÁ PREHLIADKA» с сервера, видят камеры друг друга. Двойной клик или двойное касание ставит метку в сцене. В режиме «клиент» у всех должен быть открыт один и тот же файл.</small>
+    </fieldset>
+    <fieldset>
       <legend>Замеры</legend>
       <button id="rec">Запись</button>
       <button id="csv" class="secondary" disabled>Скачать CSV</button>
@@ -80,7 +90,7 @@
     <div id="status">Перетащи файл в окно или выбери выше.</div>
   </div>
   <button id="panel-toggle">Меню</button>
-  <div id="view"><canvas id="remote" hidden></canvas><div id="hud"></div><div id="drop">Перетащи .ply / .splat / .spz сюда</div></div>
+  <div id="view"><canvas id="remote" hidden></canvas><canvas id="overlay" hidden></canvas><div id="hud"></div><div id="drop">Перетащи .ply / .splat / .spz сюда</div></div>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

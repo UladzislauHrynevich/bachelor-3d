@@ -101,6 +101,17 @@ export class RemoteView {
   /** Forget the last pose so the next tick re-renders (e.g. after a resize or a new URL); requests in flight are not drawn. */
   invalidate() { this.lastSent = null; this.drawnSeq = this.seq; this.inputs.clear(); this.control.reset(); }
 
+  /** Surface point in the viewer world at (u, v) of a frame rendered for `pose`, 0…1 from its top left corner; null = nothing there. */
+  async pick(pose: Pose, p: RenderParams, u: number, v: number): Promise<[number, number, number] | null> {
+    const url = new URL(renderUrl(this.base, this.token, pose, p));
+    url.pathname = url.pathname.replace(/render$/, "pick");
+    url.searchParams.set("u", u.toFixed(5));
+    url.searchParams.set("v", v.toFixed(5));
+    const res = await fetch(url, { cache: "no-store" });
+    if (!res.ok) throw new Error(`${res.status} ${(await res.text()).slice(0, 80)}`);
+    return (await res.json()).point;
+  }
+
   /** Oldest input shown by frame `seq`: its own or one of a skipped older frame. */
   private takeInput(seq: number): number | null {
     let oldest: number | null = null;
