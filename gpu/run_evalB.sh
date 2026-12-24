@@ -1,5 +1,6 @@
 #!/bin/bash
-# Vyhodnotenie série B (LPIPS, grafy) s referenciou expA_n112_30k.
+# SK: Vyhodnotenie série B (LPIPS, grafy) s referenciou expA_n112_30k.
+# EN: Evaluation of series B (LPIPS, plots) with the reference expA_n112_30k.
 W=/kaggle/working
 md5sum $W/eval_expA.py
 pip install -q lpips pycolmap==4.2.1

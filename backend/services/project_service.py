@@ -6,7 +6,8 @@ from backend.project_manager import (
     delete_project_directory,
 )
 
-def create_project(db: Session):   #add project to db >> commit all >> refresh project
+# pridá projekt do databázy, uloží a obnoví ho / add the project to the database, commit and refresh it
+def create_project(db: Session):
     project = Project()
     project_directory = None
 

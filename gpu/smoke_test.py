@@ -1,4 +1,4 @@
-"""Smoke test gsplat na GPU: rasterizácia + backward + 200 krokov optimalizácie.
+"""SK: Smoke test gsplat na GPU: rasterizácia + backward + 200 krokov optimalizácie.
 
 Spustenie v Colab (Runtime -> GPU):
     !git clone https://github.com/UladzislauHrynevich/bachelor-3d.git && cd bachelor-3d
@@ -11,6 +11,15 @@ MAX_JOBS obmedzuje paralelnú kompiláciu: predtým build padal s kódom 137 (ne
 Princíp podľa príkladu gsplat examples/image_fitting.py: náhodné gaussiány
 sa optimalizujú tak, aby ich vykreslenie zodpovedalo pevnému cieľovému obrázku.
 Ak loss klesá, funguje rasterizácia aj spätné šírenie gradientu na CUDA.
+
+EN: Smoke test of gsplat on a GPU: rasterization + backward + 200 optimization steps.
+
+The first call of rasterization() compiles the CUDA kernels (several minutes).
+MAX_JOBS limits parallel compilation: before, the build failed with code 137 (not enough RAM).
+
+The principle follows the gsplat example examples/image_fitting.py: random Gaussians are optimized
+so that their rendering matches a fixed target image.
+If the loss falls, both the rasterization and the gradient backpropagation work on CUDA.
 """
 import json
 import math
@@ -24,13 +33,16 @@ import gsplat
 from gsplat import rasterization
 
 STEPS = 200
-N = 5000           # počet gaussiánov
-H = W = 256        # rozlíšenie obrázka
+N = 5000           # počet gaussiánov / number of Gaussians
+H = W = 256        # rozlíšenie obrázka / image resolution
 SEED = 0
 
 
 def make_target(device):
-    """Plynulý farebný prechod + žltý štvorec v strede, hodnoty 0..1."""
+    """SK: Plynulý farebný prechod + žltý štvorec v strede, hodnoty 0..1.
+
+    EN: Smooth colour gradient + a yellow square in the middle, values 0..1.
+    """
     ys, xs = torch.meshgrid(torch.linspace(0, 1, H), torch.linspace(0, 1, W), indexing="ij")
     target = torch.stack([xs, ys, 1 - xs], dim=-1)
     target[H // 4:3 * H // 4, W // 4:3 * W // 4] = torch.tensor([1.0, 0.8, 0.0])
@@ -43,7 +55,8 @@ def main():
     device = "cuda"
     target = make_target(device)
 
-    # Kamera v počiatku pozerá v smere +z; f = W, takže x/z = ±0.5 pokrýva celý obraz.
+    # SK: Kamera v počiatku pozerá v smere +z; f = W, takže x/z = ±0.5 pokrýva celý obraz.
+    # EN: The camera at the origin looks along +z; f = W, so x/z = ±0.5 covers the whole image.
     f = float(W)
     Ks = torch.tensor([[f, 0, W / 2], [0, f, H / 2], [0, 0, 1]], device=device)[None]
     viewmats = torch.eye(4, device=device)[None]
@@ -82,7 +95,7 @@ def main():
         loss.backward()
         if step == 0:
             torch.cuda.synchronize()
-            first_step_s = time.perf_counter() - t0  # vrátane kompilácie CUDA
+            first_step_s = time.perf_counter() - t0  # vrátane kompilácie CUDA / including the CUDA compilation
             grads_ok = all(p.grad is not None and torch.isfinite(p.grad).all() for p in params.values())
             means_grad_nonzero = bool(params["means"].grad.abs().sum() > 0)
             t1 = time.perf_counter()

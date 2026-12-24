@@ -1,4 +1,6 @@
-// Minimal binary_little_endian PLY reader/filter/writer for 3DGS files (INRIA layout).
+// SK: Minimálne čítanie, filtrovanie a zápis binary_little_endian PLY pre súbory 3DGS (rozloženie INRIA).
+// Zjednodušenie: zostáva iba prvý element ("vertex"); ďalšie elementy, ascii a big-endian sa odmietnu.
+// EN: Minimal binary_little_endian PLY reader/filter/writer for 3DGS files (INRIA layout).
 // shortcut: only the first element ("vertex") is kept; extra elements/ascii/big-endian are rejected.
 
 const SIZES: Record<string, number> = {
@@ -7,11 +9,12 @@ const SIZES: Record<string, number> = {
 };
 
 export type Ply = {
-  header: string; // header text up to (not including) end_header
+  header: string; // text hlavičky po end_header (bez neho) / header text up to (not including) end_header
   count: number;
   stride: number;
-  offsets: Record<string, number>; // byte offset of each property within a record
-  body: Uint8Array; // vertex records only
+  // posun každej vlastnosti v zázname v bajtoch / byte offset of each property within a record
+  offsets: Record<string, number>;
+  body: Uint8Array; // iba záznamy vertex / vertex records only
 };
 
 export function parsePly(buf: ArrayBuffer): Ply {
@@ -46,11 +49,13 @@ export function parsePly(buf: ArrayBuffer): Ply {
 
 export type Filter = { min: [number, number, number]; max: [number, number, number]; minOpacity: number };
 
-/** Returns a new PLY file containing only the splats that pass the filter. */
+/** SK: Vráti nový súbor PLY iba so splatmi, ktoré prešli filtrom.
+ *  EN: Returns a new PLY file containing only the splats that pass the filter. */
 export function filterPly(ply: Ply, f: Filter): { bytes: Uint8Array; kept: number } {
   const dv = new DataView(ply.body.buffer, ply.body.byteOffset, ply.body.byteLength);
   const { x, y, z, opacity } = ply.offsets;
-  // opacity is stored as logit; compare in logit space to avoid a sigmoid per splat
+  // SK: nepriehľadnosť je uložená ako logit; porovnanie v logitoch ušetrí sigmoidu pre každý splat
+  // EN: opacity is stored as logit; compare in logit space to avoid a sigmoid per splat
   const minLogit = f.minOpacity <= 0 ? -Infinity : f.minOpacity >= 1 ? Infinity : Math.log(f.minOpacity / (1 - f.minOpacity));
   const out = new Uint8Array(ply.body.length);
   let kept = 0;
@@ -69,7 +74,7 @@ export function filterPly(ply: Ply, f: Filter): { bytes: Uint8Array; kept: numbe
   return { bytes, kept };
 }
 
-/** Axis-aligned bounds of splat centers. */
+/** Hranice stredov splatov pozdĺž osí. / Axis-aligned bounds of splat centers. */
 export function bounds(ply: Ply): { min: [number, number, number]; max: [number, number, number] } {
   const dv = new DataView(ply.body.buffer, ply.body.byteOffset, ply.body.byteLength);
   const keys = [ply.offsets.x, ply.offsets.y, ply.offsets.z];

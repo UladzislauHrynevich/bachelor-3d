@@ -1,4 +1,7 @@
-"""Spoločná prehliadka: výmena stavu, neplatný vstup, HTTP a výber bodu scény (bez GPU)."""
+"""SK: Spoločná prehliadka: výmena stavu, neplatný vstup, HTTP a výber bodu scény (bez GPU).
+
+EN: Shared viewing: state exchange, invalid input, HTTP and picking a scene point (no GPU).
+"""
 import json
 import math
 import threading
@@ -64,7 +67,7 @@ def test_session_has_a_limit():
         s.update(parse_state(state(str(i))))
     with pytest.raises(SessionFull):
         s.update(parse_state(state("x")))
-    assert s.update(parse_state(state("0", 2)))["you"] == 1  # kto je dnu, zostáva
+    assert s.update(parse_state(state("0", 2)))["you"] == 1  # kto je dnu, zostáva / whoever is in, stays
 
 
 @pytest.mark.parametrize("body", [

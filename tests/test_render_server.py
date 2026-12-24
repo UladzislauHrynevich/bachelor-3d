@@ -1,4 +1,7 @@
-"""Čistá geometria a validácia render servera (bez GPU). Referenčné hodnoty sú z three.js 0.187."""
+"""SK: Čistá geometria a validácia render servera (bez GPU). Referenčné hodnoty sú z three.js 0.187.
+
+EN: Pure geometry and validation of the rendering server (no GPU). The reference values come from three.js 0.187.
+"""
 import math
 import struct
 
@@ -11,8 +14,10 @@ def apply(m, p):
     return [sum(m[i][k] * p[k] for k in range(3)) + m[i][3] for i in range(3)]
 
 
-# (póza, body v súradniciach súboru, súradnice kamery three.js = OpenGL) — vypočítané cez
+# SK: (póza, body v súradniciach súboru, súradnice kamery three.js = OpenGL) — vypočítané cez
 # PerspectiveCamera.matrixWorldInverse a skupinu otočenú o 180° okolo X, ako vo viewer/src/main.ts
+# EN: (pose, points in file coordinates, three.js camera coordinates = OpenGL), computed with
+# PerspectiveCamera.matrixWorldInverse and a group rotated by 180° around X, as in viewer/src/main.ts
 GOLDEN = [
     ((0, 0, 5, 0, 0), [[0, 0, -5], [1, -2, -8], [-2, -0.5, -4]]),
     ((1.5, -2, 3, 37, -20), [[0.607492, 3.007583, -2.415657], [3.211572, 1.741813, -4.785592], [-1.591594, 2.676253, -2.967238]]),
@@ -25,12 +30,13 @@ POINTS = [(0, 0, 0), (1, 2, 3), (-2, 0.5, -1)]
 def test_viewmat_matches_threejs_viewer(pose, gl):
     m = pose_to_viewmat(*pose)
     for p, (gx, gy, gz) in zip(POINTS, gl):
-        # OpenCV = OpenGL s otočenými osami y a z
+        # OpenCV = OpenGL s otočenými osami y a z / OpenCV = OpenGL with the y and z axes flipped
         assert apply(m, p) == pytest.approx([gx, -gy, -gz], abs=1e-5)
 
 
 def test_viewer_lookat_puts_target_on_optical_axis():
-    # rovnaký vzorec ako lookAt() vo viewer/src/main.ts, v súradniciach sveta (= F · súbor)
+    # SK: rovnaký vzorec ako lookAt() vo viewer/src/main.ts, v súradniciach sveta (= F · súbor)
+    # EN: the same formula as lookAt() in viewer/src/main.ts, in world coordinates (= F · file)
     eye, target_file = (2.0, 3.0, 7.0), (0.5, -1.0, 1.0)
     target = (target_file[0], -target_file[1], -target_file[2])
     d = [t - e for t, e in zip(target, eye)]
@@ -64,7 +70,7 @@ def test_parse_ply_header():
     b"not a ply",
     ply(INRIA, fmt="ascii"),
     ply([("uchar", "x")] + INRIA[1:]),
-    ply(INRIA[1:]),  # chýba x
+    ply(INRIA[1:]),  # chýba x / x is missing
 ])
 def test_parse_ply_header_rejects(data):
     with pytest.raises(ValueError):
@@ -74,7 +80,7 @@ def test_parse_ply_header_rejects(data):
 def test_parse_query_defaults_and_limits():
     q = parse_query("token=t&x=1&y=2&z=3&yaw=45&pitch=-10")
     assert (q["w"], q["h"], q["fov"], q["q"]) == (960, 540, 60, 80)
-    for bad in ["x=1&y=2&yaw=0&pitch=0",          # chýba z
+    for bad in ["x=1&y=2&yaw=0&pitch=0",          # chýba z / z is missing
                 "x=nan&y=0&z=0&yaw=0&pitch=0",
                 "x=0&y=0&z=0&yaw=0&pitch=95",
                 "x=0&y=0&z=0&yaw=0&pitch=0&w=8000",
@@ -125,7 +131,10 @@ def test_scene_url():
 
 
 def test_download_scene_from_http(tmp_path):
-    """--job: scéna sa stiahne cez HTTP z cesty, ktorú obsluhuje backend."""
+    """SK: --job: scéna sa stiahne cez HTTP z cesty, ktorú obsluhuje backend.
+
+    EN: --job: the scene is downloaded over HTTP from the path served by the backend.
+    """
     import functools
     import threading
     from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer

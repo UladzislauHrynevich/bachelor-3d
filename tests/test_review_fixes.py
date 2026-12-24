@@ -1,4 +1,7 @@
-"""Regression tests for the issues found in the code review (16.12.2026)."""
+"""SK: Regresné testy chýb nájdených pri kontrole kódu (16.12.2026).
+
+EN: Regression tests for the issues found in the code review (16.12.2026).
+"""
 import glob
 import json
 import tempfile
@@ -42,7 +45,8 @@ def api(engine, tmp_path, monkeypatch):
             yield session
 
     import backend.project_manager as project_manager
-    monkeypatch.setattr(project_manager, "PROJECTS_DIR", tmp_path)  # POST /projects creates folders here, not in storage/
+    # POST /projects vytvára priečinky tu, nie v storage/ / POST /projects creates folders here, not in storage/
+    monkeypatch.setattr(project_manager, "PROJECTS_DIR", tmp_path)
     project_dir = lambda project_id: tmp_path / str(project_id)
     for module in (processing_router, projects_router, processing_service, video_service):
         monkeypatch.setattr(module, "get_project_directory", project_dir)
@@ -70,14 +74,17 @@ def test_complete_requires_processing_job(engine, api):
     with Session(engine) as db:
         job = create_processing_job(db, project_id)
         with pytest.raises(ValueError, match="processing"):
-            complete_processing_job(db, job.id)  # still pending
+            complete_processing_job(db, job.id)  # stále čaká / still pending
         job_id = str(job.id)
     response = api.post(f"/processing-jobs/{job_id}/complete")
     assert response.status_code == 409
 
 
 def test_claim_is_atomic_when_another_worker_wins(engine):
-    """Worker A reads the oldest pending job, worker B claims it first; A must take the next one, not the same."""
+    """SK: Worker A načíta najstaršiu čakajúcu úlohu, worker B ju prevezme skôr; A musí dostať ďalšiu, nie tú istú.
+
+    EN: Worker A reads the oldest pending job, worker B claims it first; A must take the next one, not the same.
+    """
     project_id = new_project(engine)
     with Session(engine) as db:
         first = create_processing_job(db, project_id).id
@@ -89,9 +96,11 @@ def test_claim_is_atomic_when_another_worker_wins(engine):
         def rival_claims_first():
             if not raced["done"]:
                 raced["done"] = True
-                assert claim_next_pending_job(worker_b).id == first  # B is faster
+                assert claim_next_pending_job(worker_b).id == first  # B je rýchlejší / B is faster
 
-        # B gets in after A has read the pending job but before A writes its claim
+        # SK: B sa dostane na rad, keď A už načítal čakajúcu úlohu, ale ešte nezapísal jej prevzatie (v opravenom kóde
+        # je zápis príkaz UPDATE, v starom obyčajný commit)
+        # EN: B gets in after A has read the pending job but before A writes its claim
         # (the write is an UPDATE statement in the fixed code, a plain commit in the old one)
         original_execute, original_commit = worker_a.execute, worker_a.commit
 
@@ -127,7 +136,8 @@ def test_retry_clears_previous_result_so_new_attempt_can_upload(engine, api, tmp
 
     assert upload().status_code == 200
     with Session(engine) as db:
-        fail_processing_job(db, job.id)  # e.g. reporting "complete" failed after the upload
+        # napr. po nahratí zlyhalo ohlásenie "complete" / e.g. reporting "complete" failed after the upload
+        fail_processing_job(db, job.id)
         retry_processing_job(db, job.id)
         claim_next_pending_job(db)
     assert not (tmp_path / str(project_id) / "result" / job_id / "result.zip").exists()
@@ -155,10 +165,12 @@ def test_input_zip_is_temporary(engine, api, tmp_path):
     response = api.get(f"/projects/{project_id}/input")
     assert response.status_code == 200
     assert ZipFile(BytesIO(response.content)).namelist() == ["a.jpg"]
-    assert glob.glob(f"{tempfile.gettempdir()}/{project_id}_input_*") == []  # removed after sending
+    # po odoslaní zmazané / removed after sending
+    assert glob.glob(f"{tempfile.gettempdir()}/{project_id}_input_*") == []
 
 
-# ---- after review, part 2: worker token, abandoned jobs, no absolute paths ----
+# ---- SK: po kontrole, časť 2: token workera, opustené úlohy, žiadne absolútne cesty ----
+# ---- EN: after review, part 2: worker token, abandoned jobs, no absolute paths ----
 
 def test_worker_endpoints_require_token_when_configured(engine, api, monkeypatch):
     monkeypatch.setenv("WORKER_TOKEN", "s3cret")
@@ -168,7 +180,8 @@ def test_worker_endpoints_require_token_when_configured(engine, api, monkeypatch
     assert ok.status_code == 200 and ok.json() == {"job": None}
     project_id = new_project(engine)
     assert api.get(f"/projects/{project_id}/input").status_code == 401
-    # user-facing endpoints stay open (local UI has no token)
+    # SK: endpointy pre používateľa zostávajú otvorené (lokálne rozhranie nemá token)
+    # EN: user-facing endpoints stay open (local UI has no token)
     assert api.post("/projects").status_code == 200
 
 
@@ -189,7 +202,8 @@ def test_abandoned_job_is_requeued_and_claimed_again(engine, monkeypatch, tmp_pa
         claim_next_pending_job(db)
         (tmp_path / str(project_id) / "result" / str(job.id)).mkdir(parents=True)
         now = datetime.now(timezone.utc)
-        assert requeue_stale_jobs(db, now + timedelta(hours=11)) == []  # still within the session limit
+        # ešte v limite relácie / still within the session limit
+        assert requeue_stale_jobs(db, now + timedelta(hours=11)) == []
         assert requeue_stale_jobs(db, now + timedelta(hours=13)) == [job.id]
         db.refresh(job)
         assert job.status == "pending" and job.started_at is None

@@ -40,21 +40,31 @@ def get_next_pending_job(db: Session) -> ProcessingJob | None:
     )
 
 def stale_after() -> timedelta:
-    """Po akom čase sa úloha v stave processing považuje za opustenú (relácia Kaggle/Colab skončila)."""
+    """SK: Po akom čase sa úloha v stave processing považuje za opustenú (relácia Kaggle/Colab skončila).
+
+    EN: After what time a job in the state processing counts as abandoned (the Kaggle/Colab session ended).
+    """
     return timedelta(hours=float(os.getenv("JOB_STALE_HOURS", "12")))
 
 
 def _as_utc(value: datetime) -> datetime:
-    # SQLite vracia naivné časy, PostgreSQL s časovou zónou; ukladáme vždy v UTC
+    # SK: SQLite vracia naivné časy, PostgreSQL s časovou zónou; ukladáme vždy v UTC
+    # EN: SQLite returns naive times, PostgreSQL times with a zone; we always store UTC
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
 def requeue_stale_jobs(db: Session, now: datetime | None = None) -> list[UUID]:
-    """Úlohy, ktoré sú v stave processing dlhšie než stale_after(), vráti do frontu (pending).
+    """SK: Úlohy, ktoré sú v stave processing dlhšie než stale_after(), vráti do frontu (pending).
 
     Bezplatné GPU relácie sa končia po 9–12 h bez varovania; bez toho by úloha zostala
     v processing navždy. Zmena je podmienená tým istým started_at, aby sa neprepísala
     úloha, ktorú medzitým niekto dokončil alebo znovu prevzal.
+
+    EN: Returns jobs that are processing for longer than stale_after() to the queue (pending).
+
+    Free GPU sessions end after 9–12 h without a warning; without this the job would stay
+    in processing forever. The change requires the same started_at, so that it does not overwrite
+    a job that somebody has meanwhile finished or claimed again.
     """
     now = now or datetime.now(timezone.utc)
     limit = stale_after()
@@ -76,11 +86,17 @@ def requeue_stale_jobs(db: Session, now: datetime | None = None) -> list[UUID]:
 
 
 def claim_next_pending_job(db: Session) -> ProcessingJob | None:
-    """Atomicky prevezme najstaršiu čakajúcu úlohu (predtým vráti do frontu opustené úlohy).
+    """SK: Atomicky prevezme najstaršiu čakajúcu úlohu (predtým vráti do frontu opustené úlohy).
 
     Stav sa mení podmieneným UPDATE ... WHERE status = 'pending'. Ak dvaja workeri
     (napr. Kaggle a Colab) siahnu po tej istej úlohe naraz, uspeje len jeden;
     druhý skúsi ďalšiu čakajúcu úlohu.
+
+    EN: Atomically claims the oldest waiting job (after returning abandoned jobs to the queue).
+
+    The state is changed by a conditional UPDATE ... WHERE status = 'pending'. If two workers
+    (e.g. Kaggle and Colab) reach for the same job at once, only one succeeds;
+    the other one tries the next waiting job.
     """
     requeue_stale_jobs(db)
     while True:
@@ -108,7 +124,7 @@ def claim_next_pending_job(db: Session) -> ProcessingJob | None:
         if claimed == 1:
             db.refresh(job)
             return job
-        db.expire(job)  # niekto iný bol rýchlejší, skús ďalšiu
+        db.expire(job)  # niekto iný bol rýchlejší, skús ďalšiu / somebody else was faster, try the next one
 
 
 def complete_processing_job(
@@ -175,7 +191,8 @@ def retry_processing_job(
             "Only failed jobs can be retried"
         )
 
-    # výsledok neúspešného pokusu by zablokoval upload nového ("Result already uploaded")
+    # SK: výsledok neúspešného pokusu by zablokoval upload nového ("Result already uploaded")
+    # EN: the result of a failed attempt would block the upload of a new one ("Result already uploaded")
     shutil.rmtree(_result_directory(job), ignore_errors=True)
 
     job.status = "pending"
@@ -235,9 +252,13 @@ def save_processing_result_part(
     index: int,
     total: int,
 ) -> Path | None:
-    """Uloží jednu časť result.zip; po poslednej časti ich spojí a vráti cestu k archívu.
+    """SK: Uloží jednu časť result.zip; po poslednej časti ich spojí a vráti cestu k archívu.
 
     Časti sa posielajú v poradí. Opakovaná časť prepíše predošlú, preto je bezpečné ju poslať znova.
+
+    EN: Stores one part of result.zip; after the last part joins them and returns the path to the archive.
+
+    The parts are sent in order. A repeated part overwrites the previous one, so it is safe to send it again.
     """
     job = db.get(ProcessingJob, job_id)
 
@@ -251,7 +272,9 @@ def save_processing_result_part(
     result_directory = _result_directory(job)
     archive_path = result_directory / "result.zip"
     if archive_path.exists():
-        if index == total - 1:  # odpoveď na poslednú časť sa stratila v sieti, worker ju posiela znova
+        # SK: odpoveď na poslednú časť sa stratila v sieti, worker ju posiela znova
+        # EN: the response to the last part was lost on the network, the worker sends it again
+        if index == total - 1:
             return archive_path
         raise ValueError("Result already uploaded")
 

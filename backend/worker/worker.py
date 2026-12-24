@@ -7,23 +7,33 @@ import zipfile
 import httpx
 
 
-# Na Kaggli/Colabe nastav BACKEND_URL na verejnú adresu backendu (napr. tunel).
+# SK: Na Kaggli/Colabe nastav BACKEND_URL na verejnú adresu backendu (napr. tunel).
+# EN: On Kaggle/Colab set BACKEND_URL to the public address of the backend (e.g. a tunnel).
 BACKEND_URL = os.getenv("BACKEND_URL", "http://127.0.0.1:8000").rstrip("/")
 WORKSPACE = Path(os.getenv("WORKER_WORKSPACE", "worker_data"))
-# Vstupný ZIP so stovkami snímok sa cez tunel sťahuje aj minúty; predvolený timeout httpx je 5 s.
+# SK: Vstupný ZIP so stovkami snímok sa cez tunel sťahuje aj minúty; predvolený timeout httpx je 5 s.
+# EN: Downloading the input ZIP with hundreds of images through a tunnel takes minutes; the default httpx timeout is 5
+# s.
 TRANSFER_TIMEOUT = httpx.Timeout(30.0, read=600.0, write=600.0)
-# "test" = len metadata.json (bez GPU, na skúšku celej cesty), "3dgs" = COLMAP + tréning (pipeline.py)
+# SK: "test" = len metadata.json (bez GPU, na skúšku celej cesty), "3dgs" = COLMAP + tréning (pipeline.py)
+# EN: "test" = only metadata.json (no GPU, to try the whole path), "3dgs" = COLMAP + training (pipeline.py)
 PIPELINE = os.getenv("WORKER_PIPELINE", "test")
-# Rovnaký token ako WORKER_TOKEN na backende (ak je tam nastavený).
+# SK: Rovnaký token ako WORKER_TOKEN na backende (ak je tam nastavený).
+# EN: The same token as WORKER_TOKEN on the backend (if it is set there).
 HEADERS = {"Authorization": f"Bearer {os.environ['WORKER_TOKEN']}"} if os.getenv("WORKER_TOKEN") else {}
 
 
-# Cloudflare (aj quick tunnel) odmietne telo požiadavky nad 100 MB chybou 413; scéna 3DGS má bežne 200+ MB.
+# SK: Cloudflare (aj quick tunnel) odmietne telo požiadavky nad 100 MB chybou 413; scéna 3DGS má bežne 200+ MB.
+# EN: Cloudflare (quick tunnel too) refuses request bodies over 100 MB with error 413; a 3DGS scene often has 200+ MB.
 PART_SIZE = 50 * 1024 * 1024
 
 
 def with_retry(action, what: str, attempts: int = 8):
-    """Opakuje pri výpadku spojenia alebo 5xx (spolu asi 5 minút, tunel sa medzitým obnoví). 4xx vyhodí hneď."""
+    """SK: Opakuje pri výpadku spojenia alebo 5xx (spolu asi 5 minút, tunel sa medzitým obnoví). 4xx vyhodí hneď.
+
+    EN: Retries after a lost connection or 5xx (about 5 minutes in total, the tunnel recovers meanwhile). Raises 4xx at
+    once.
+    """
     for attempt in range(1, attempts + 1):
         try:
             return action()
@@ -54,7 +64,7 @@ def download_input(project_id: str, destination: Path):
 
 
 def _download_input(project_id: str, destination: Path):
-    # streamovanie na disk: celý ZIP sa nedrží v pamäti
+    # streamovanie na disk: celý ZIP sa nedrží v pamäti / streaming to disk: the whole ZIP is not kept in memory
     with httpx.stream(
         "GET",
         f"{BACKEND_URL}/projects/{project_id}/input",
@@ -78,7 +88,10 @@ def extract_input(archive: Path, destination: Path):
 
 
 def upload_result(job_id: str, archive_path: Path):
-    """result.zip po častiach; pri výpadku tunela sa opakuje len jedna časť (aj malý archív: opakovanie je bezpečné)."""
+    """SK: result.zip po častiach; pri výpadku tunela sa opakuje len jedna časť (aj malý archív: opakovanie je bezpečné).
+
+    EN: result.zip in parts; when the tunnel drops, only one part is repeated (small archives too: repeating is safe).
+    """
     total = -(-archive_path.stat().st_size // PART_SIZE)
 
     def send(index: int, chunk: bytes):
@@ -153,7 +166,10 @@ def process_next_job():
 
 
 def create_test_result(input_directory: Path, job_directory: Path) -> Path:
-    """Temporary pipeline for testing the complete worker workflow."""
+    """SK: Dočasná pipeline na skúšku celého priebehu práce workera.
+
+    EN: Temporary pipeline for testing the complete worker workflow.
+    """
     images = sorted(
         p.name for p in input_directory.iterdir()
         if p.is_file() and p.suffix.lower() in {".jpg", ".jpeg", ".png"}
@@ -202,7 +218,8 @@ def update_job_status(job_id: str, status: str):
     try:
         return with_retry(send, status)
     except httpx.HTTPStatusError as error:
-        # odpoveď na prvý pokus sa mohla stratiť: ak je stav už zapísaný, 409 nie je chyba
+        # SK: odpoveď na prvý pokus sa mohla stratiť: ak je stav už zapísaný, 409 nie je chyba
+        # EN: the response to the first attempt may have been lost: if the state is already stored, 409 is not an error
         if error.response.status_code != 409:
             raise
         current = httpx.get(f"{BACKEND_URL}/processing-jobs/{job_id}", headers=HEADERS, timeout=30.0)

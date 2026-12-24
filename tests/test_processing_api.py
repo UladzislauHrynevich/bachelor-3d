@@ -168,7 +168,8 @@ def test_download_scene_from_result(api):
     assert response.content == b"ply\nfake"
     assert (result_directory / "scene.ply").read_bytes() == b"ply\nfake"
 
-    # druhá požiadavka ide z vybaleného súboru, aj keď archív zmizne
+    # SK: druhá požiadavka ide z vybaleného súboru, aj keď archív zmizne
+    # EN: the second request uses the unpacked file even if the archive disappears
     (result_directory / "result.zip").unlink()
     assert client.get(f"/processing-jobs/{job_id}/scene.ply").content == b"ply\nfake"
 

@@ -24,10 +24,12 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 1000);
 scene.add(new SparkRenderer({ renderer }));
 
-// INRIA/COLMAP splats are Y-down: flip the whole content group, box helper included, so the box stays in file coords
+// SK: splaty INRIA/COLMAP majú os Y nadol: otáča sa celá skupina aj s rámom, aby rám zostal v súradniciach súboru
+// EN: INRIA/COLMAP splats are Y-down: flip the whole content group, box helper included, so the box stays in file coords
 const content = new THREE.Group();
 const FLIP = new THREE.Quaternion(1, 0, 0, 0);
-let tilt = new THREE.Quaternion(); // user levelling on top of the flip, see tilt.ts
+// vyrovnanie používateľom nad otočením, pozri tilt.ts / user levelling on top of the flip, see tilt.ts
+let tilt = new THREE.Quaternion();
 content.quaternion.copy(FLIP);
 scene.add(content);
 const boxHelper = new THREE.Box3Helper(new THREE.Box3(), 0xffaa00);
@@ -39,13 +41,20 @@ let fileName = "";
 let full: Pick<Filter, "min" | "max"> = { min: [0, 0, 0], max: [0, 0, 0] };
 const filter: Filter = { min: [0, 0, 0], max: [0, 0, 0], minOpacity: 0 };
 
-// ---- camera pose: position (x, y, z) in world coords + yaw/pitch in degrees; yaw 0 looks down −Z ----
+// ---- SK: póza kamery: poloha (x, y, z) vo svete + yaw/pitch v stupňoch; yaw 0 pozerá po −Z ----
+// ---- EN: camera pose: position (x, y, z) in world coords + yaw/pitch in degrees; yaw 0 looks down −Z ----
 const pose: Pose = { x: 0, y: 0, z: 5, yaw: 0, pitch: 0 };
-let speed = 1; // world units per second, set from scene size on load; +/- change it
-let keepSpeed = false; // speed typed in the panel or given as ?speed=: loading a scene does not change it
-let keepPose = false; // ?pose= given: loading a scene does not move the camera
+// SK: jednotky sveta za sekundu, po načítaní podľa veľkosti scény; menia ju +/-
+// EN: world units per second, set from scene size on load; +/- change it
+let speed = 1;
+// SK: rýchlosť zadaná v paneli alebo cez ?speed=: načítanie scény ju nemení
+// EN: speed typed in the panel or given as ?speed=: loading a scene does not change it
+let keepSpeed = false;
+// zadané ?pose=: načítanie scény neposunie kameru / ?pose= given: loading a scene does not move the camera
+let keepPose = false;
 const keys = new Set<string>();
-let pendingInput: number | null = null; // timeStamp of the oldest input event not yet rendered
+// timeStamp najstaršieho vstupu, ktorý ešte nie je vykreslený / timeStamp of the oldest input event not yet rendered
+let pendingInput: number | null = null;
 
 function noteInput(e: Event) { if (pendingInput === null) pendingInput = e.timeStamp; }
 
@@ -81,7 +90,8 @@ function showPose() {
   for (const [k, input] of poseInputs) if (document.activeElement !== input) input.value = pose[k].toFixed(k === "yaw" || k === "pitch" ? 1 : 3);
 }
 
-// listeners on #view, not the WebGL canvas: in server mode the canvas is hidden under the JPEG canvas
+// SK: udalosti počúva #view, nie plátno WebGL: v režime servera je pod plátnom s JPEG skryté
+// EN: listeners on #view, not the WebGL canvas: in server mode the canvas is hidden under the JPEG canvas
 const pointers = new Map<number, Point>();
 const doubleTap = new DoubleTap();
 view.addEventListener("pointerdown", (e) => {
@@ -96,9 +106,12 @@ view.addEventListener("pointermove", (e) => {
   if (!last) return;
   const now = { x: e.clientX, y: e.clientY };
   const other = [...pointers].find(([id]) => id !== e.pointerId)?.[1];
-  if (other) { // two fingers: apart = forward, sliding together = sideways and up/down
+  // SK: dva prsty: od seba = dopredu, spoločný posun = do strán a hore/dole
+  // EN: two fingers: apart = forward, sliding together = sideways and up/down
+  if (other) {
     const g = twoFingers(last, now, other);
-    step(g.forward * speed / 100, g.right * speed / 100, g.up * speed / 100); // 100 px = one second of WASD
+    // 100 px = jedna sekunda WASD / 100 px = one second of WASD
+    step(g.forward * speed / 100, g.right * speed / 100, g.up * speed / 100);
   } else {
     pose.yaw -= (now.x - last.x) * 0.2;
     pose.pitch -= (now.y - last.y) * 0.2;
@@ -116,7 +129,8 @@ addEventListener("keydown", (e) => {
 addEventListener("keyup", (e) => keys.delete(e.code));
 addEventListener("blur", () => keys.clear());
 
-// ---- horizon levelling (client mode only: the render server does not know the tilt) ----
+// ---- SK: vyrovnanie horizontu (iba režim klienta: render server náklon nepozná) ----
+// ---- EN: horizon levelling (client mode only: the render server does not know the tilt) ----
 const tiltKey = () => `tilt:${fileName}`;
 function setTilt(q: THREE.Quaternion, pos: THREE.Vector3) {
   tilt = q;
@@ -131,12 +145,13 @@ function roll(deg: number) {
 function resetTilt() {
   setTilt(new THREE.Quaternion(), new THREE.Vector3(pose.x, pose.y, pose.z).applyQuaternion(tilt.clone().invert()));
 }
-/** Camera position in the coordinates of the file, i.e. without the user levelling. */
+/** SK: Poloha kamery v súradniciach súboru, teda bez vyrovnania používateľom.
+ *  EN: Camera position in the coordinates of the file, i.e. without the user levelling. */
 function filePose(): Pose {
   const p = new THREE.Vector3(pose.x, pose.y, pose.z).applyQuaternion(tilt.clone().invert());
   return { ...pose, x: p.x, y: p.y, z: p.z };
 }
-function saveTilt() { try { localStorage.setItem(tiltKey(), JSON.stringify(tilt.toArray())); } catch { /* storage blocked: tilt lasts until reload */ } }
+function saveTilt() { try { localStorage.setItem(tiltKey(), JSON.stringify(tilt.toArray())); } catch { /* úložisko blokované: náklon platí do obnovenia stránky / storage blocked: tilt lasts until reload */ } }
 function restoreTilt() {
   resetTilt();
   if (serverMode) return;
@@ -146,7 +161,7 @@ function restoreTilt() {
       const t = new THREE.Quaternion().fromArray(q).normalize();
       setTilt(t, new THREE.Vector3(pose.x, pose.y, pose.z).applyQuaternion(t));
     }
-  } catch { /* no saved tilt */ }
+  } catch { /* žiadny uložený náklon / no saved tilt */ }
 }
 addEventListener("keyup", (e) => { if (e.code === "KeyZ" || e.code === "KeyC") saveTilt(); });
 $("tilt-reset").onclick = () => { resetTilt(); saveTilt(); };
@@ -162,7 +177,8 @@ function move(dtSec: number) {
   step(f * d, r * d, u * d);
 }
 
-/** Moves the camera relative to its heading, in world units. */
+/** SK: Posunie kameru vzhľadom na smer pohľadu, v jednotkách sveta.
+ *  EN: Moves the camera relative to its heading, in world units. */
 function step(forward: number, right: number, up: number) {
   const yaw = THREE.MathUtils.degToRad(pose.yaw);
   pose.x += -Math.sin(yaw) * forward + Math.cos(yaw) * right;
@@ -170,7 +186,7 @@ function step(forward: number, right: number, up: number) {
   pose.y += up;
 }
 
-// ---- render loop + measurements ----
+// ---- slučka vykresľovania + merania / render loop + measurements ----
 const recorder = new Recorder();
 let recording = false, lastFrame = 0, hudFrames = 0, hudCpu = 0, hudStart = 0, hudLatency = 0;
 
@@ -181,18 +197,20 @@ function resize() {
 }
 addEventListener("resize", resize);
 resize();
-$("panel-toggle").onclick = () => { document.body.classList.toggle("panel-open"); resize(); }; // button visible on narrow screens only
+// tlačidlo viditeľné iba na úzkych obrazovkách / button visible on narrow screens only
+$("panel-toggle").onclick = () => { document.body.classList.toggle("panel-open"); resize(); };
 applyPose();
 
-// ---- server rendering (gpu/render_server.py) ----
+// ---- vykresľovanie na serveri (gpu/render_server.py) / server rendering ----
 const remote = new RemoteView(remoteCanvas, "", "");
 let serverMode = false, lastDrawn = 0;
-const MAX_W = 1920, MAX_H = 1080; // render_server.py limits
+const MAX_W = 1920, MAX_H = 1080; // limity render_server.py / render_server.py limits
 
 function remoteParams(): RenderParams {
   const s = Number(srvScale.value);
   const w = view.clientWidth * s, h = view.clientHeight * s;
-  const k = Math.min(1, MAX_W / w, MAX_H / h); // keep the aspect ratio inside the server limits
+  // zachovať pomer strán v limitoch servera / keep the aspect ratio inside the server limits
+  const k = Math.min(1, MAX_W / w, MAX_H / h);
   return { w: Math.max(16, w * k), h: Math.max(16, h * k), fov: camera.fov, q: Number(srvQ.value) };
 }
 
@@ -201,7 +219,8 @@ function setMode(m: string) {
   if (serverMode) resetTilt();
   modeSel.value = serverMode ? "server" : "client";
   remoteCanvas.hidden = !serverMode;
-  if (serverMode) $("drop").hidden = true; // the scene lives on the server, no local file needed
+  // scéna je na serveri, lokálny súbor netreba / the scene lives on the server, no local file needed
+  if (serverMode) $("drop").hidden = true;
   renderer.domElement.style.visibility = serverMode ? "hidden" : "visible";
   remote.base = srvUrl.value.trim();
   remote.token = srvToken.value.trim();
@@ -217,12 +236,14 @@ srvUrl.onchange = srvToken.onchange = srvQ.onchange = srvScale.onchange = srvInF
 
 remote.onFrame = (f) => {
   shown = { pose: f.pose, w: f.width, h: f.height };
-  const dt = lastDrawn && !f.afterPause ? f.drawnAt - lastDrawn : null; // standing still is not a slow frame
+  // státie nie je pomalá snímka / standing still is not a slow frame
+  const dt = lastDrawn && !f.afterPause ? f.drawnAt - lastDrawn : null;
   lastDrawn = f.drawnAt;
   const rtt = f.receivedAt - f.sentAt;
   const sample = {
     t: f.drawnAt, dt, cpu: f.drawnAt - f.receivedAt, inputLatency: f.inputAt === null ? null : f.drawnAt - f.inputAt,
-    pose: f.pose, splats: 0, width: f.width, height: f.height, mode: "server" as const, // the rendered pose, not the current one
+    // vykreslená póza, nie aktuálna / the rendered pose, not the current one
+    pose: f.pose, splats: 0, width: f.width, height: f.height, mode: "server" as const,
     remote: {
       poseLatency: f.drawnAt - f.poseSetAt, rtt, net: f.timings.server === null ? null : rtt - f.timings.server,
       server: f.timings.server, gpuRender: f.timings.render, readback: f.timings.readback, encode: f.timings.encode, bytes: f.bytes, inFlight: f.inFlight,
@@ -233,11 +254,14 @@ remote.onFrame = (f) => {
   if (sample.inputLatency !== null) hudLatency = sample.inputLatency;
 };
 
-// ---- shared viewing: other people's cameras, one marker per person (session.ts, overlay.ts) ----
+// ---- SK: spoločná prehliadka: kamery ostatných, jedna značka na osobu (session.ts, overlay.ts) ----
+// ---- EN: shared viewing: other people's cameras, one marker per person ----
 const joinBtn = $<HTMLButtonElement>("join"), unmarkBtn = $<HTMLButtonElement>("unmark"), nickname = $<HTMLInputElement>("nickname"), peopleList = $("people");
 const overlay = $<HTMLCanvasElement>("overlay"), overlayCamera = new THREE.PerspectiveCamera();
-let shown: { pose: Pose; w: number; h: number } | null = null; // the server frame on screen: older than the current pose by the latency
-let marker: Vec3 | null = null; // mine, in the shared frame
+// SK: snímka servera na obrazovke: oproti aktuálnej póze mešká o latenciu
+// EN: the server frame on screen: older than the current pose by the latency
+let shown: { pose: Pose; w: number; h: number } | null = null;
+let marker: Vec3 | null = null; // moja, v spoločných súradniciach / mine, in the shared frame
 let markerNote = "";
 
 const session = new SharedSession(() => {
@@ -252,7 +276,8 @@ function showSession() {
     const row = document.createElement("div");
     const dot = Object.assign(document.createElement("span"), { textContent: "● " });
     dot.style.color = colorOf(p.n);
-    row.append(dot, nameOf(p) + (i === 0 ? " (вы)" : "")); // text nodes: a name from the network is never HTML
+    // textové uzly: meno zo siete sa nikdy nevloží ako HTML / text nodes: a name from the network is never HTML
+    row.append(dot, nameOf(p) + (i === 0 ? " (вы)" : ""));
     return row;
   });
   const note = session.error ? `Ошибка: ${session.error}` : session.active && session.you === null ? "Подключаюсь…" : markerNote;
@@ -269,14 +294,16 @@ joinBtn.onclick = () => { if (!session.active) return joinSession(); marker = nu
 unmarkBtn.onclick = () => { marker = null; showSession(); };
 nickname.oninput = () => {
   session.name = nickname.value.trim();
-  try { localStorage.setItem("nickname", session.name); } catch { /* storage blocked: the name lasts until reload */ }
+  try { localStorage.setItem("nickname", session.name); } catch { /* úložisko blokované: meno platí do obnovenia stránky / storage blocked: the name lasts until reload */ }
   showSession();
 };
-try { nickname.value = session.name = localStorage.getItem("nickname") ?? ""; } catch { /* no saved name */ }
+try { nickname.value = session.name = localStorage.getItem("nickname") ?? ""; } catch { /* žiadne uložené meno / no saved name */ }
 addEventListener("pagehide", () => session.leave());
-addEventListener("pageshow", (e) => { if (e.persisted && params.get("session")) joinSession(); }); // back button
+// tlačidlo Späť / back button
+addEventListener("pageshow", (e) => { if (e.persisted && params.get("session")) joinSession(); });
 
-/** Puts my marker on the surface under the given place of the window. */
+/** SK: Umiestni moju značku na povrch pod daným miestom okna.
+ *  EN: Puts my marker on the surface under the given place of the window. */
 async function placeMarker(clientX: number, clientY: number) {
   if (!session.active) return;
   const box = view.getBoundingClientRect(), r = pictureRect();
@@ -291,7 +318,7 @@ async function placeMarker(clientX: number, clientY: number) {
   } else if (mesh) {
     const ray = new THREE.Raycaster();
     ray.setFromCamera(new THREE.Vector2(2 * u - 1, 1 - 2 * v), camera);
-    mesh.minRaycastOpacity = 0.5; // skip fog in front of the surface
+    mesh.minRaycastOpacity = 0.5; // preskočiť hmlu pred povrchom / skip fog in front of the surface
     const hit = ray.intersectObject(mesh)[0];
     if (hit) point = hit.point.applyQuaternion(tilt.clone().invert()).toArray();
   } else markerNote = "Сначала загрузи сцену.";
@@ -299,7 +326,8 @@ async function placeMarker(clientX: number, clientY: number) {
   showSession();
 }
 
-/** The part of the view covered by the picture: a server frame may have another aspect right after a resize. */
+/** SK: Časť okna, ktorú zakrýva obraz: snímka servera môže mať tesne po zmene veľkosti iný pomer strán.
+ *  EN: The part of the view covered by the picture: a server frame may have another aspect right after a resize. */
 function pictureRect() {
   return containRect(view.clientWidth, view.clientHeight, serverMode && shown ? shown.w / shown.h : camera.aspect);
 }
@@ -316,7 +344,9 @@ function drawSession(dt: number) {
   overlayCamera.copy(camera);
   if (serverMode) {
     if (!shown) return;
-    const p = shown.pose; // not the current pose: the marks must move together with the frame under them
+    // SK: nie aktuálna póza: značky sa musia hýbať spolu so snímkou pod nimi
+    // EN: not the current pose: the marks must move together with the frame under them
+    const p = shown.pose;
     overlayCamera.position.set(p.x, p.y, p.z);
     overlayCamera.rotation.set(THREE.MathUtils.degToRad(p.pitch), THREE.MathUtils.degToRad(p.yaw), 0, "YXZ");
     overlayCamera.aspect = shown.w / shown.h;
@@ -333,7 +363,8 @@ function drawSession(dt: number) {
   drawOverlay(g, overlayCamera, pictureRect(), avatars, markers);
 }
 
-// ---- benchmark orbit: the same deterministic path in both modes ----
+// ---- SK: meraný oblet: rovnaká presne daná dráha v oboch režimoch ----
+// ---- EN: benchmark orbit: the same deterministic path in both modes ----
 let orbit: (Orbit & { start: number }) | null = null;
 
 function startOrbit(now: number) {
@@ -343,7 +374,9 @@ function startOrbit(now: number) {
                   : mesh!.getBoundingBox(true).applyMatrix4(content.matrixWorld);
     c = b.getCenter(new THREE.Vector3());
     radius = b.getSize(new THREE.Vector3()).length() / 2 * 0.8 || 1;
-  } else { // server mode without a local scene: orbit around the point 3 units in front of the camera
+  // SK: režim servera bez lokálnej scény: oblet okolo bodu 3 jednotky pred kamerou
+  // EN: server mode without a local scene: orbit around the point 3 units in front of the camera
+  } else {
     const dir = new THREE.Vector3(0, 0, -1).applyEuler(camera.rotation);
     c = camera.position.clone().addScaledVector(dir, 3);
     radius = 3;
@@ -369,22 +402,25 @@ function stepOrbit(now: number) {
 }
 orbitBtn.onclick = () => startOrbit(performance.now());
 
-// ---- benchmark route: the path of the filming camera, at filming speed ----
+// ---- SK: meraná trasa: dráha kamery pri natáčaní, rýchlosťou natáčania ----
+// ---- EN: benchmark route: the path of the filming camera, at filming speed ----
 const routeBtn = $<HTMLButtonElement>("route");
 const routeShift = $<HTMLInputElement>("route-shift");
 let route: (Route & { start: number; shift: number }) | null = null;
-let filmed: Route | null = null; // loaded once: also gives the distance to the nearest filmed camera in the HUD
+// SK: načíta sa raz: dáva aj vzdialenosť k najbližšej kamere natáčania v HUD
+// EN: loaded once: also gives the distance to the nearest filmed camera in the HUD
+let filmed: Route | null = null;
 const loadRoute = async () => {
   if (filmed) return filmed;
   const res = await fetch("routes/room.json");
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
   return (filmed = (await res.json()) as Route);
 };
-loadRoute().catch(() => { /* no route shipped: the button reports it */ });
+loadRoute().catch(() => { /* trasa nie je pribalená: oznámi to tlačidlo / no route shipped: the button reports it */ });
 const onFilmedScene = () => !!filmed && !serverMode && !!mesh && new RegExp(filmed.scene).test(fileName);
 
 routeBtn.onclick = async () => {
-  if (route) return endRoute(); // second click stops early
+  if (route) return endRoute(); // druhé kliknutie trasu predčasne ukončí / second click stops early
   if (orbit) return;
   if (!serverMode && !mesh) { status.textContent = "Сначала загрузи сцену."; return; }
   try {
@@ -393,8 +429,10 @@ routeBtn.onclick = async () => {
       status.textContent = `Маршрут снят для другой сцены: ${r.name}. Файл должен называться ${r.scene}….ply`;
       return;
     }
-    if (recording) recBtn.click(); // the benchmark starts with an empty recording
-    if (!serverMode) resetTilt(); // the route is in the coordinates of the file, without the user levelling
+    if (recording) recBtn.click(); // meranie začína s prázdnym záznamom / the benchmark starts with an empty recording
+    // SK: trasa je v súradniciach súboru, bez vyrovnania používateľom
+    // EN: the route is in the coordinates of the file, without the user levelling
+    if (!serverMode) resetTilt();
     route = { ...r, start: performance.now(), shift: Number(routeShift.value) || 0 };
     recBtn.click();
     orbitBtn.disabled = true;
@@ -414,7 +452,8 @@ function stepRoute(now: number) {
   Object.assign(pose, shiftLeft(routePose(route, t), route.shift));
 }
 
-/** What the measurement was taken on: without it an FPS number cannot be compared. */
+/** SK: Na čom sa meralo: bez toho sa hodnota FPS nedá porovnať.
+ *  EN: What the measurement was taken on: without it an FPS number cannot be compared. */
 function setup(): string {
   const gl = renderer.getContext(), ext = gl.getExtension("WEBGL_debug_renderer_info");
   const size = serverMode ? `${remoteCanvas.width}×${remoteCanvas.height}` : `${renderer.domElement.width}×${renderer.domElement.height}`;
@@ -436,7 +475,9 @@ renderer.setAnimationLoop((now: number) => {
     const t0 = performance.now();
     renderer.render(scene, camera);
     const t = performance.now();
-    // shortcut: latency is input event → render() submitted on the CPU, not → photons on screen; real motion-to-photon needs an external camera
+    // SK: zjednodušenie: latencia je vstup → render() odoslaný na CPU, nie → svetlo na obrazovke; skutočné
+    // motion-to-photon vyžaduje externú kameru
+    // EN: shortcut: latency is input event → render() submitted on the CPU, not → photons on screen; real motion-to-photon needs an external camera
     const inputLatency = pendingInput === null ? null : t - pendingInput;
     pendingInput = null;
     if (recording) recorder.add({ t, dt, cpu: t - t0, inputLatency, pose: { ...pose }, splats: mesh?.packedSplats?.numSplats ?? 0,
@@ -482,7 +523,7 @@ function download(blob: Blob, name: string) {
   URL.revokeObjectURL(a.href);
 }
 
-// ---- loading ----
+// ---- načítanie / loading ----
 async function show(bytes: Uint8Array, name: string) {
   const next = new SplatMesh({ fileBytes: bytes, fileName: name });
   await next.initialized;
@@ -506,7 +547,8 @@ async function load(file: File) {
   await loadBuffer(await file.arrayBuffer(), file.name);
 }
 
-// ?scene=<url>: a scene from the backend, e.g. http://127.0.0.1:8000/processing-jobs/<job_id>/scene.ply
+// SK: ?scene=<url>: scéna z backendu
+// EN: ?scene=<url>: a scene from the backend, e.g. http://127.0.0.1:8000/processing-jobs/<job_id>/scene.ply
 async function loadUrl(url: string) {
   status.textContent = `Скачиваю ${url}…`;
   const res = await fetch(url);
@@ -546,7 +588,7 @@ async function loadBuffer(buf: ArrayBuffer, name: string) {
   }
 }
 
-// ---- crop editing (PLY only) ----
+// ---- orezanie (iba PLY) / crop editing (PLY only) ----
 function buildAxisSliders() {
   const axes = $("axes");
   axes.innerHTML = "";
@@ -606,7 +648,10 @@ view.ondrop = (e) => {
   if (f) load(f).catch((err) => (status.textContent = `Ошибка: ${err.message}`));
 };
 
-// ?scene=<url> · ?render=<render-server url>&token=<token> (switches to server mode) · ?pose=x,y,z,yaw,pitch · ?speed=<units per second> · ?inflight=1…10|auto
+// SK: ?render= s tokenom zapne režim servera, ?speed= je v jednotkách za sekundu. ?session= s tokenom pripojí do
+// spoločnej prehliadky, spolu s ?render= alebo s vlastným súborom. Rovnaké parametre fungujú aj za #: túto časť
+// prehliadač neposiela hostingu stránky, takže token zostane súkromný.
+// EN: ?scene=<url> · ?render=<render-server url>&token=<token> (switches to server mode) · ?pose=x,y,z,yaw,pitch · ?speed=<units per second> · ?inflight=1…10|auto
 // ?session=<render-server url>&token=<token>: joins the shared viewing, together with ?render= or with an own file
 // The same parameters work after #: the browser does not send that part to the host of the page, so the token stays private.
 const params = linkParams(location.search, location.hash);
@@ -614,8 +659,8 @@ const sceneUrl = params.get("scene");
 if (sceneUrl) loadUrl(sceneUrl).catch((err) => (status.textContent = `Ошибка: ${err.message}`));
 const p0 = params.get("pose")?.split(",").map(Number);
 if (p0?.length === 5 && p0.every(Number.isFinite)) { [pose.x, pose.y, pose.z, pose.yaw, pose.pitch] = p0; keepPose = true; }
-setSpeed(speed); // show the default
-setSpeed(Number(params.get("speed")), true); // missing or invalid: ignored
+setSpeed(speed); // zobraziť predvolenú hodnotu / show the default
+setSpeed(Number(params.get("speed")), true); // chýba alebo je neplatná: ignoruje sa / missing or invalid: ignored
 if (params.get("inflight")) srvInFlight.value = params.get("inflight")!;
 if (params.get("render")) {
   srvUrl.value = params.get("render")!;

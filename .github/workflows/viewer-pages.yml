@@ -1,5 +1,7 @@
-# Verejná stránka viewera na GitHub Pages: iba program, žiadna scéna.
+# SK: Verejná stránka viewera na GitHub Pages: iba program, žiadna scéna.
 # Jednorazovo zapnúť: Settings → Pages → Source: GitHub Actions.
+# EN: Public page of the viewer on GitHub Pages: only the program, no scene. To be enabled once: Settings → Pages →
+# Source: GitHub Actions.
 name: viewer-pages
 on:
   push:

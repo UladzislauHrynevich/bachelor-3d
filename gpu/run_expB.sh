@@ -1,6 +1,8 @@
 #!/bin/bash
-# Séria B: vnorené trénovacie podmnožiny z gpu/splits/south-building.json (Kaggle, GPU T4).
+# SK: Séria B: vnorené trénovacie podmnožiny z gpu/splits/south-building.json (Kaggle, GPU T4).
 # 1.0 (112 snímok) sa neopakuje: je zhodná s expA_n112_30k (rovnaká množina, seed 0).
+# EN: Series B: nested training subsets from gpu/splits/south-building.json (Kaggle, GPU T4). 1.0 (112 images) is not
+# repeated: it is the same as expA_n112_30k (same set, seed 0).
 W=/kaggle/working
 mkdir -p $W/logs
 SPARSE=$(python -c "import glob;print(sorted(glob.glob('/kaggle/input/**/colmap_reference_20261203-1427/sparse/0',recursive=True))[0])")
