@@ -2,7 +2,7 @@
 # Séria E: opakovanie série C (+ 112 snímok) s funkčným resetom nepriehľadnosti (OPACITY_RESET=1).
 # Kaggle "GPU T4 x2": dva behy naraz, každý na jednej karte. Jedna relácia = jeden seed:
 #   SEEDS=0 bash run_expE.sh     (potom SEEDS=1, SEEDS=2)
-# V /kaggle/working musia byť train_3dgs.py a splits_uniform.json.
+# V /kaggle/working musia byť train_3dgs.py, geometry.py a splits_uniform.json.
 set -u
 W=/kaggle/working
 mkdir -p $W/logs
