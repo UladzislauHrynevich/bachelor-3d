@@ -38,6 +38,7 @@ const filter: Filter = { min: [0, 0, 0], max: [0, 0, 0], minOpacity: 0 };
 // ---- camera pose: position (x, y, z) in world coords + yaw/pitch in degrees; yaw 0 looks down −Z ----
 const pose: Pose = { x: 0, y: 0, z: 5, yaw: 0, pitch: 0 };
 let speed = 1; // world units per second, set from scene size on load; +/- change it
+let keepSpeed = false; // speed typed in the panel or given as ?speed=: loading a scene does not change it
 let keepPose = false; // ?pose= given: loading a scene does not move the camera
 const keys = new Set<string>();
 let pendingInput: number | null = null; // timeStamp of the oldest input event not yet rendered
@@ -64,6 +65,14 @@ const poseInputs = (["x", "y", "z", "yaw", "pitch"] as const).map((k) => {
   input.oninput = (e) => { const v = Number(input.value); if (Number.isFinite(v)) { pose[k] = v; noteInput(e); } };
   return [k, input] as const;
 });
+const speedInput = $<HTMLInputElement>("speed");
+function setSpeed(v: number, keep = keepSpeed) {
+  if (!Number.isFinite(v) || v <= 0) return;
+  speed = v;
+  keepSpeed = keep;
+  if (document.activeElement !== speedInput) speedInput.value = String(+v.toPrecision(3));
+}
+speedInput.oninput = () => setSpeed(Number(speedInput.value), true);
 function showPose() {
   for (const [k, input] of poseInputs) if (document.activeElement !== input) input.value = pose[k].toFixed(k === "yaw" || k === "pitch" ? 1 : 3);
 }
@@ -79,8 +88,8 @@ view.addEventListener("pointermove", (e) => {
 addEventListener("keydown", (e) => {
   if (e.target instanceof HTMLInputElement || e.ctrlKey || e.metaKey) return;
   if (!e.repeat) noteInput(e);
-  if (e.code === "Equal" || e.code === "NumpadAdd") speed *= 1.5;
-  if (e.code === "Minus" || e.code === "NumpadSubtract") speed /= 1.5;
+  if (e.code === "Equal" || e.code === "NumpadAdd") setSpeed(speed * 1.5);
+  if (e.code === "Minus" || e.code === "NumpadSubtract") setSpeed(speed / 1.5);
   keys.add(e.code);
 });
 addEventListener("keyup", (e) => keys.delete(e.code));
@@ -352,7 +361,7 @@ function frame(min: THREE.Vector3, max: THREE.Vector3) {
   const center = box.getCenter(new THREE.Vector3());
   const radius = box.getSize(new THREE.Vector3()).length() / 2 || 1;
   if (!keepPose) lookAt(center.clone().add(new THREE.Vector3(0, radius * 0.3, radius * 1.5)), center);
-  speed = radius * 0.5;
+  if (!keepSpeed) setSpeed(radius * 0.5);
   camera.near = radius / 1000; camera.far = radius * 100;
   camera.updateProjectionMatrix();
 }
@@ -462,12 +471,14 @@ view.ondrop = (e) => {
   if (f) load(f).catch((err) => (status.textContent = `Ошибка: ${err.message}`));
 };
 
-// ?scene=<url> · ?render=<render-server url>&token=<token> (switches to server mode) · ?pose=x,y,z,yaw,pitch
+// ?scene=<url> · ?render=<render-server url>&token=<token> (switches to server mode) · ?pose=x,y,z,yaw,pitch · ?speed=<units per second>
 const params = new URLSearchParams(location.search);
 const sceneUrl = params.get("scene");
 if (sceneUrl) loadUrl(sceneUrl).catch((err) => (status.textContent = `Ошибка: ${err.message}`));
 const p0 = params.get("pose")?.split(",").map(Number);
 if (p0?.length === 5 && p0.every(Number.isFinite)) { [pose.x, pose.y, pose.z, pose.yaw, pose.pitch] = p0; keepPose = true; }
+setSpeed(speed); // show the default
+setSpeed(Number(params.get("speed")), true); // missing or invalid: ignored
 if (params.get("render")) {
   srvUrl.value = params.get("render")!;
   srvToken.value = params.get("token") ?? "";
