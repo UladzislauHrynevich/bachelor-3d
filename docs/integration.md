@@ -83,7 +83,8 @@ BACKEND_URL=<address> WORKER_TOKEN=<string> WORKER_PIPELINE=3dgs python -m backe
 | `TRAIN_STEPS`, `TRAIN_DOWNSCALE` | worker | 30000 and `auto` (long side about 1000 px: 1080p → 2, 4K → 4) |
 | `STRATEGY` | worker | default `{"grow_grad2d": 0.0004}`, the best setting tested so far (series G and X) |
 | `DENSIFY`, `OPACITY_REG`, `SCALE_REG` | worker | densification method `default` / `mcmc` and regularizers, described in `gpu/train_3dgs.py`; not yet tested on a GPU |
-| `FEATURES` | worker | `sift` (default) or `aliked` for low-texture scenes; `aliked` is untested |
+| `FEATURES` | worker | `sift` (default) or `aliked` for low-texture scenes; `aliked` needs the `colmap` 4.2.1 program from conda-forge, because the PyPI packages are built without ONNX (see `gpu/colmap_reference.py`); checked on a CPU only |
+| `COLMAP_BIN` | worker | path to that program, `colmap` by default; used only with `FEATURES=aliked` |
 | `LEVEL_SCENE` | worker | `1`: the finished scene is rotated upright, the rotation is stored in `scene_transform.json` |
 
 The ready notebook for Colab is `gpu/colab_worker.ipynb`. The worker sends the archive in parts of 50 MB (`POST /processing-jobs/{id}/result/parts`): after an interruption only one part is repeated.
