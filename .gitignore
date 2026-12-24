@@ -10,7 +10,7 @@ storage/projects/*
 .vscode/
 backend/database/docs/colabe.md
 
-# Claude / локальные заметки
+# Claude / local notes
 CLAUDE.md
 CLAUDE.local.md
 .claude/
@@ -20,11 +20,11 @@ docs/implementation-report-ru.md
 docs/thesis-requirements.md
 docs/PROGRESS.md
 
-# Результаты экспериментов (крупные файлы)
+# Experiment results (large files)
 experiments/*/
 !experiments/README.md
 
-# Рабочие файлы воркера
+# Working files of the worker
 worker_data/
 tmp/
 

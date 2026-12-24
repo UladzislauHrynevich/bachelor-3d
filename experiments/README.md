@@ -1,24 +1,24 @@
 # experiments/
 
-Результаты экспериментальных прогонов 3DGS. Каждый прогон — отдельная папка
-`experiments/<run_id>/`. Содержимое папок прогонов в git не попадает
-(см. `.gitignore`), отслеживается только этот README.
+Results of the 3DGS experiment runs. Each run has its own folder
+`experiments/<run_id>/`. The contents of the run folders do not go to git
+(see `.gitignore`); only this README is tracked.
 
 ## run_id
 
-`<YYYYMMDD>-<scene>-n<num_images>-<short_tag>`, например
+`<YYYYMMDD>-<scene>-n<num_images>-<short_tag>`, for example
 `20261115-southbuilding-n100-baseline`.
 
-## Файлы прогона
+## Files of a run
 
-| Файл | Содержимое |
+| File | Contents |
 |---|---|
-| `config.json` | Все параметры прогона: сцена, число входных изображений, список train/test кадров (или путь к нему), разрешение, seed, число итераций, гиперпараметры gsplat, параметры COLMAP. |
-| `metrics.json` | Результаты: PSNR, SSIM, LPIPS (среднее по held-out видам + по каждому виду), время COLMAP, время обучения, пиковая VRAM, число зарегистрированных камер, число точек COLMAP, число гауссиан, размер модели. |
-| `train_log.txt` | Полный лог обучения (stdout/stderr). |
-| `env.txt` | Окружение: платформа (Colab/Kaggle), GPU, драйвер/CUDA, версии Python, PyTorch, gsplat, COLMAP, FFmpeg, commit hash репозитория. |
+| `config.json` | All parameters of the run: scene, number of input images, list of train/test images (or a path to it), resolution, seed, number of iterations, gsplat hyperparameters, COLMAP parameters. |
+| `metrics.json` | Results: PSNR, SSIM, LPIPS (mean over the held-out views + each view), COLMAP time, training time, peak VRAM, number of registered cameras, number of COLMAP points, number of Gaussians, model size. |
+| `train_log.txt` | Full training log (stdout/stderr). |
+| `env.txt` | Environment: platform (Colab/Kaggle), GPU, driver/CUDA, versions of Python, PyTorch, gsplat, COLMAP and FFmpeg, commit hash of the repository. |
 
-## Пример `metrics.json`
+## Example of `metrics.json`
 
 ```json
 {
@@ -37,8 +37,8 @@
 }
 ```
 
-## Правила
+## Rules
 
-- Held-out тестовые виды фиксированы для сцены и одинаковы для всех прогонов с разным числом кадров.
-- Тест — каждый 8-й кадр по имени (протокол Mip-NeRF 360); тестовые кадры никогда не попадают в обучение. Соседние с ними кадры в обучении остаются, для плотного видео это нужно указывать как ограничение.
-- Seed, версии ПО и разрешение всегда записываются.
+- The held-out test views are fixed for a scene and the same for all runs with different numbers of images.
+- Test = every 8th image by name (Mip-NeRF 360 protocol); test images never enter the training. Their neighbours stay in the training set, which must be stated as a limitation for dense video.
+- The seed, software versions and resolution are always recorded.

@@ -1,3 +1,3 @@
 # viewer
 
-Клиентский 3DGS-вьюер (Vite + TypeScript + three.js + Spark). Документация: [../docs/viewer.md](../docs/viewer.md).
+Client-side 3DGS viewer (Vite + TypeScript + three.js + Spark). Documentation: [../docs/viewer.md](../docs/viewer.md).
