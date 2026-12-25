@@ -508,3 +508,58 @@ def test_ui_is_served(api):
     assert response.status_code == 200
     assert "text/html" in response.headers["content-type"]
     assert "Start processing" in response.text
+
+
+# ------------------------------------------------------------------ videá z telefónu / phone videos
+
+def test_trimmed_video(api, test_video, tmp_path):
+    # SK: strih bez prekódovania nechá v súbore 45 snímok pred začiatkom, prehrávač ani ffmpeg ich neukážu
+    # EN: a cut without re-encoding keeps 45 frames before the start in the file, players and ffmpeg do not show them
+    trimmed = tmp_path / "trimmed.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-ss", "1.5", "-i", str(test_video), "-c", "copy", str(trimmed)],
+                   check=True)
+    client, engine, root = api
+    project_id = create_project(engine, root)
+    video_id = upload(client, project_id, trimmed, frame_count=30).json()["video_id"]
+    video = client.get(f"/projects/{project_id}/videos/{video_id}").json()
+    assert (video["status"], video["total_frames"], video["extracted_frame_count"]) == ("done", 75, 30)
+
+
+def test_portrait_video_reports_the_size_of_its_frames(api, test_video, tmp_path):
+    portrait = tmp_path / "portrait.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-display_rotation", "90", "-i", str(test_video), "-c", "copy",
+                    str(portrait)], check=True)
+    client, engine, root = api
+    project_id = create_project(engine, root)
+    video_id = upload(client, project_id, portrait, frame_count=10).json()["video_id"]
+    video = client.get(f"/projects/{project_id}/videos/{video_id}").json()
+    frame = next((root / project_id / "input").glob("*.jpg"))
+    assert (video["width"], video["height"]) == Image.open(frame).size == (240, 320)
+
+
+# ------------------------------------------------------------------ prerušená extrakcia / interrupted extraction
+
+@pytest.mark.parametrize("rows_stored", [False, True])
+def test_restart_closes_an_interrupted_extraction(api, test_video, monkeypatch, rows_stored):
+    client, engine, root = api
+    monkeypatch.setattr(video_service.project_manager, "PROJECTS_DIR", root)
+    project_id = create_project(engine, root)
+    photo = root / project_id / "input" / "photo.jpg"
+    photo.touch()
+    video_id = upload(client, project_id, test_video, frame_count=10).json()["video_id"]
+    video_service.update_video_metadata(project_id, video_id, status="extracting", extracted_frame_count=0)
+    if not rows_stored:
+        with Session(engine) as db:
+            db.query(ProjectImage).delete()
+            db.commit()
+
+    with TestClient(main.app):  # štart aplikácie / start of the application
+        pass
+
+    video = client.get(f"/projects/{project_id}/videos/{video_id}").json()
+    left = list((root / project_id / "input").glob("vid_*"))
+    assert photo.exists() and video_service.videos_in_progress(project_id) == []
+    if rows_stored:
+        assert (video["status"], video["extracted_frame_count"], len(left)) == ("done", 10, 10)
+    else:
+        assert (video["status"], left) == ("failed", []) and "Upload the video again" in video["error"]

@@ -220,3 +220,12 @@ def test_image_upload_does_not_expose_server_paths(engine, api):
     assert response.status_code == 200
     item = response.json()["images"][0]
     assert "storage_path" not in item and "/" not in item["storage_name"]
+
+
+def test_process_refused_during_the_first_video_of_an_empty_project(engine, api, tmp_path):
+    # SK: predtým „Project has no images“, hoci stačilo počkať / EN: used to be "Project has no images", waiting was enough
+    project_id = new_project(engine)
+    video_dir = tmp_path / str(project_id) / "videos" / "abc"
+    video_dir.mkdir(parents=True)
+    (video_dir / "video.json").write_text(json.dumps({"status": "extracting"}))
+    assert api.post(f"/projects/{project_id}/process").status_code == 409
