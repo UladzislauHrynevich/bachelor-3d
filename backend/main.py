@@ -4,11 +4,14 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
+from backend.routers.gpu import router as gpu_router
 from backend.routers.projects import router as projects_router
 from backend.routers.processing import router as processing_router
 from backend.routers.videos import router as videos_router
+from backend.services.gpu_service import connection
 from backend.services.video_service import close_interrupted_videos
 
 # SK: Pôvod webového viewera (Vite dev server), ktorý smie čítať scény z API.
@@ -26,6 +29,7 @@ VIEWER_ORIGINS = [
 async def lifespan(app: FastAPI):
     close_interrupted_videos()
     yield
+    connection.disconnect()
 
 
 app = FastAPI(lifespan=lifespan)
@@ -40,6 +44,14 @@ app.add_middleware(
 app.include_router(projects_router)
 app.include_router(processing_router)
 app.include_router(videos_router)
+app.include_router(gpu_router)
+
+
+@app.get("/", include_in_schema=False)
+def open_page():
+    return RedirectResponse("/ui/")
+
+
 app.mount("/ui", StaticFiles(directory="frontend", html=True))
 
 # SK: zostavený viewer (cd viewer && npm run build) z rovnakej adresy ako API, preto netreba CORS ani druhý server;

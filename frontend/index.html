@@ -73,7 +73,7 @@
     display: inline-block; padding: 1px 8px; border-radius: 10px;
     font-size: 12px; font-weight: 600; background: var(--warn-bg); color: var(--warn);
   }
-  .badge.done, .badge.completed { background: var(--ok-bg); color: var(--ok); }
+  .badge.done, .badge.completed, .badge.connected { background: var(--ok-bg); color: var(--ok); }
   .badge.failed { background: var(--err-bg); color: var(--err); }
   .grid {
     display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
@@ -92,6 +92,22 @@
 <main>
   <h1>bachelor-3d</h1>
   <p><a href="compare.html">Compare reconstructions</a></p>
+
+  <!-- GPU notebook / GPU notebook -->
+  <section id="gpu-section">
+    <h2>GPU <span class="badge" id="gpu-state">—</span></h2>
+    <p class="muted" id="gpu-steps">Training needs a GPU:
+      <a href="https://colab.research.google.com/github/UladzislauHrynevich/bachelor-3d/blob/main/gpu/colab_worker.ipynb"
+         target="_blank" rel="noopener">open the notebook in Colab</a>,
+      choose Runtime → Run all, and click the link it prints. The link leads back here.</p>
+    <div class="row">
+      <input id="gpu-link" type="text" placeholder="https://….trycloudflare.com#worker:…" autocomplete="off"
+             aria-label="Link from the notebook">
+      <button id="gpu-connect">Connect</button>
+      <button id="gpu-disconnect" class="secondary" hidden>Disconnect</button>
+    </div>
+    <div id="gpu-msg" class="msg"></div>
+  </section>
 
   <!-- Projekt / Project -->
   <section>
@@ -189,7 +205,7 @@
         <a id="job-viewer-link" class="button" href="#" target="_blank" rel="noopener" hidden>Open in viewer</a>
         <a id="job-result-link" href="#">Download result.zip</a>
         <span id="job-viewer-hint" class="muted" hidden>To open the scene here, build the viewer once:
-          <code>cd viewer &amp;&amp; npm install &amp;&amp; npm run build</code>, then reload the page.</span>
+          <code>python scripts/start.py</code> does it if Node.js is installed.</span>
       </div>
       <dl class="info" id="job-report" hidden></dl>
       <div id="job-failure" hidden>
@@ -724,7 +740,72 @@ async function pollJob(jobId, gen) {
   }
 }
 
+// ---------------------------------------------------------------- GPU notebook
+// prijatý odkaz čaká na potvrdenie / a received link waits for confirmation
+let linkWaiting = false;
+
+function showGpu(status) {
+  setBadge($("gpu-state"), status.state);
+  const active = status.state !== "disconnected";
+  $("gpu-steps").hidden = active || linkWaiting;
+  $("gpu-link").hidden = $("gpu-connect").hidden = active && !linkWaiting;
+  $("gpu-disconnect").hidden = !active;
+  if (linkWaiting) return;
+  if (status.state === "connected") setMsg($("gpu-msg"), "The notebook takes jobs from here. Keep its tab open.", "ok");
+  else if (status.error) setMsg($("gpu-msg"), status.error, "err");
+  else setMsg($("gpu-msg"), active ? "Connecting to the notebook…" : "", "info");
+}
+
+async function pollGpu() {
+  for (;;) {
+    try { showGpu(await api("GET", "/gpu/connection")); } catch { setBadge($("gpu-state"), "unknown"); }
+    await sleep(5000);
+  }
+}
+
+async function gpuRequest(method, body) {
+  $("gpu-connect").disabled = $("gpu-disconnect").disabled = true;
+  try {
+    const response = await fetch("/gpu/connection", {
+      method, body: body && JSON.stringify(body), headers: body ? { "Content-Type": "application/json" } : {},
+    });
+    const text = await response.text();
+    if (!response.ok) throw new Error(errorText(response.status, text));
+    linkWaiting = false;
+    showGpu(JSON.parse(text));
+  } catch (e) {
+    setMsg($("gpu-msg"), e.message, "err");
+  } finally {
+    $("gpu-connect").disabled = $("gpu-disconnect").disabled = false;
+  }
+}
+
+$("gpu-connect").addEventListener("click", () => {
+  setMsg($("gpu-msg"), "Connecting to the notebook…", "info");
+  gpuRequest("POST", { link: $("gpu-link").value.trim() });
+});
+$("gpu-disconnect").addEventListener("click", () => gpuRequest("DELETE"));
+
+// SK: Odkaz z notebooku: /ui/#gpu=<adresa>. Pripojí sa až po kliknutí, lebo taký odkaz môže poslať ktokoľvek a pripojený
+// notebook vidí celý backend.
+// EN: Link from the notebook: /ui/#gpu=<address>. It connects only after a click, because anyone can send such a link and
+// a connected notebook sees the whole backend.
+function openGpuLink() {
+  const link = new URLSearchParams(location.hash.slice(1)).get("gpu");
+  if (!link) return;
+  history.replaceState(null, "", location.pathname);
+  linkWaiting = true;
+  $("gpu-steps").hidden = true;
+  $("gpu-link").hidden = $("gpu-connect").hidden = false;
+  $("gpu-link").value = link;
+  setMsg($("gpu-msg"), "Link received. Press Connect if you started this notebook yourself.", "info");
+  $("gpu-connect").focus();
+}
+window.addEventListener("hashchange", openGpuLink);
+
 // ---------------------------------------------------------------- spustenie / init
+openGpuLink();
+pollGpu();
 const saved = store.get("projectId");
 setProject(saved && UUID_RE.test(saved) ? saved : null);
 </script>
