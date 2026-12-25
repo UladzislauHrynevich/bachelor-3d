@@ -27,6 +27,16 @@ CORS: the origins from the variable `VIEWER_ORIGINS` are allowed (comma separate
 
 ## Viewer
 
+The upload page (`/ui/`) shows **Open in viewer** for a finished reconstruction. The backend serves the built viewer at `/viewer/`; build it once and again after each change of the viewer:
+
+```bash
+cd viewer && npm install && npm run build
+```
+
+The scene opens at one of the filming cameras: `room_level.py` picks the camera that sees the most COLMAP points among those looking within 30° of the horizon and stores its pose as `start_pose` in `scene_transform.json`; `GET /processing-jobs/{job_id}/report` passes it on. Results without it (older jobs, `LEVEL_SCENE=0`) open with a view of the whole scene.
+
+For work on the viewer itself, use the Vite dev server:
+
 ```bash
 uvicorn backend.main:app --reload            # backend on :8000
 cd viewer && npm run dev                     # viewer on :5173

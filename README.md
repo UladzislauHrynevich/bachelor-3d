@@ -28,7 +28,8 @@ python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env        # v DATABASE_URL nahradiť PASSWORD zvoleným heslom
 alembic upgrade head
-uvicorn backend.main:app --reload   # Swagger: http://127.0.0.1:8000/docs
+(cd viewer && npm install && npm run build)   # viewer pre tlačidlo „Open in viewer“, treba Node.js
+uvicorn backend.main:app --reload   # stránka: http://127.0.0.1:8000/ui/, Swagger: http://127.0.0.1:8000/docs
 ```
 
 ## Testy

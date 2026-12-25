@@ -74,6 +74,23 @@ export function filterPly(ply: Ply, f: Filter): { bytes: Uint8Array; kept: numbe
   return { bytes, kept };
 }
 
+/** SK: Hranice hlavnej časti scény: na každej osi bez 2 % najkrajnejších splatov z každej strany. Pár vzdialených
+ *  splatov by inak odsunulo kameru ďaleko od scény.
+ *  EN: Bounds of the main part of the scene: on each axis without the outermost 2 % of splats on each side. A few
+ *  far splats would otherwise push the camera far away from the scene. */
+export function coreBounds(ply: Ply): ReturnType<typeof bounds> {
+  const dv = new DataView(ply.body.buffer, ply.body.byteOffset, ply.body.byteLength);
+  const every = Math.ceil(ply.count / 100_000); // vzorka stačí / a sample is enough
+  const axes = [ply.offsets.x, ply.offsets.y, ply.offsets.z].map((offset) => {
+    const v = new Float32Array(Math.ceil(ply.count / every));
+    for (let i = 0; i < v.length; i++) v[i] = dv.getFloat32(i * every * ply.stride + offset, true);
+    v.sort();
+    const cut = Math.floor(v.length * 0.02);
+    return [v[cut], v[v.length - 1 - cut]];
+  });
+  return { min: axes.map((a) => a[0]) as [number, number, number], max: axes.map((a) => a[1]) as [number, number, number] };
+}
+
 /** Hranice stredov splatov pozdĺž osí. / Axis-aligned bounds of splat centers. */
 export function bounds(ply: Ply): { min: [number, number, number]; max: [number, number, number] } {
   const dv = new DataView(ply.body.buffer, ply.body.byteOffset, ply.body.byteLength);
