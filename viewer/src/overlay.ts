@@ -1,9 +1,10 @@
-// SK: Kreslí cez obraz kamery ostatných a značky všetkých. Je to plochá vrstva, lebo v režime servera má prehliadač iba
+// SK: Kreslí cez obraz avatary ostatných a značky všetkých. Je to plochá vrstva, lebo v režime servera má prehliadač iba
 // JPEG bez hĺbky: veci za stenou cez ňu vidno.
-// EN: Draws other people's cameras and everyone's markers over the picture. A flat overlay, because in server mode the
+// EN: Draws other people's avatars and everyone's markers over the picture. A flat overlay, because in server mode the
 // browser has only a JPEG without depth: things behind a wall are visible through it.
 
 import * as THREE from "three";
+import { faceOf, plainName } from "./avatar";
 
 export type Rect = { x: number; y: number; w: number; h: number };
 export type Avatar = { pos: THREE.Vector3; rot: THREE.Quaternion; color: string; name: string };
@@ -33,8 +34,8 @@ export function segment(a: THREE.Vector3, b: THREE.Vector3, near: number, cam: T
   return [toPixel(cut(b, a), cam, r), toPixel(cut(a, b), cam, r)];
 }
 
-/** SK: Značka mimo obrazu: miesto na jeho okraji a smer, kam sa otočiť.
- *  EN: Marker outside the picture: a place at its edge and the direction to turn. */
+/** SK: Vec mimo obrazu: miesto na jeho okraji a smer, kam sa otočiť.
+ *  EN: A thing outside the picture: a place at its edge and the direction to turn. */
 export function edge(c: THREE.Vector3, r: Rect, margin: number): P2 & { angle: number } {
   const len = Math.hypot(c.x, c.y);
   const dx = len ? c.x / len : 1, dy = len ? -c.y / len : 0; // os y obrazovky ide nadol / screen y goes down
@@ -61,6 +62,32 @@ function label(g: CanvasRenderingContext2D, text: string, x: number, y: number, 
   g.fillText(text, x, y);
 }
 
+const HEAD = 17; // polomer avatara v pixeloch / radius of an avatar in pixels
+
+/** SK: Hlava účastníka: krúžok jeho farby so smajlíkom alebo prvým písmenom mena.
+ *  EN: Head of a participant: a circle of their colour with the emoji or the first letter of the name. */
+function head(g: CanvasRenderingContext2D, a: Avatar, x: number, y: number) {
+  const face = faceOf(a.name), emoji = /\p{Extended_Pictographic}/u.test(face);
+  g.beginPath(); g.arc(x, y, HEAD, 0, 7);
+  g.fillStyle = emoji ? "#222" : a.color; g.fill();
+  g.strokeStyle = "#000a"; g.lineWidth = 6; g.stroke();
+  g.strokeStyle = emoji ? a.color : "#fff"; g.lineWidth = 3; g.stroke();
+  g.save();
+  g.font = emoji ? "20px system-ui, sans-serif" : "bold 17px system-ui, sans-serif";
+  g.fillStyle = "#111";
+  g.fillText(face, x, y + 1);
+  g.restore();
+}
+
+/** Šípka na okraji obrazu, ukazuje, kam sa otočiť. / Arrow at the edge of the picture, shows where to turn. */
+function arrow(g: CanvasRenderingContext2D, e: { x: number; y: number; angle: number }, color: string, shift = 0) {
+  g.save();
+  g.translate(e.x, e.y); g.rotate(e.angle); g.translate(shift, 0);
+  g.fillStyle = color; g.strokeStyle = "#000a"; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(16, 0); g.lineTo(-8, -11); g.lineTo(-8, 11); g.closePath(); g.fill(); g.stroke();
+  g.restore();
+}
+
 /** SK: `cam` je kamera obrazu na obrazovke; jej matice musia byť aktuálne.
  *  EN: `cam` is the camera of the picture on screen; its matrices must be up to date. */
 export function drawOverlay(g: CanvasRenderingContext2D, cam: THREE.PerspectiveCamera, r: Rect, avatars: Avatar[], markers: Marker[]) {
@@ -81,7 +108,16 @@ export function drawOverlay(g: CanvasRenderingContext2D, cam: THREE.PerspectiveC
     g.strokeStyle = "#000a"; g.lineWidth = 5; g.stroke(path);
     g.strokeStyle = a.color; g.lineWidth = 2; g.stroke(path);
     const p = apex.z < 0 ? toPixel(apex, cam, r) : null;
-    if (p && inside(p, r)) label(g, a.name, p.x, p.y + 20, a.color, r);
+    const text = plainName(a.name);
+    if (p && inside(p, r)) {
+      head(g, a, p.x, p.y);
+      if (text) label(g, text, p.x, p.y + HEAD + 14, a.color, r);
+    } else {
+      const e = edge(apex, r, HEAD + 26);
+      arrow(g, e, a.color, HEAD + 6);
+      head(g, a, e.x, e.y);
+      if (text) label(g, text, e.x, e.y + (e.y > r.y + r.h / 2 ? -1 : 1) * (HEAD + 14), a.color, r);
+    }
   }
   for (const m of markers) {
     const c = toCamera(m.pos, cam);
@@ -96,11 +132,7 @@ export function drawOverlay(g: CanvasRenderingContext2D, cam: THREE.PerspectiveC
       label(g, m.name, p.x, p.y - 26, m.color, r);
     } else {
       const e = edge(c, r, 24);
-      g.save();
-      g.translate(e.x, e.y); g.rotate(e.angle);
-      g.fillStyle = m.color; g.strokeStyle = "#000a"; g.lineWidth = 2;
-      g.beginPath(); g.moveTo(16, 0); g.lineTo(-8, -11); g.lineTo(-8, 11); g.closePath(); g.fill(); g.stroke();
-      g.restore();
+      arrow(g, e, m.color);
       label(g, m.name, e.x, e.y + (e.y > r.y + r.h / 2 ? -24 : 24), m.color, r);
     }
   }

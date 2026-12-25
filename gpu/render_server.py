@@ -245,6 +245,26 @@ class Renderer:
             return float(img[0, c, c, 0]) if float(alpha[0, c, c, 0]) >= 0.5 else None
 
 
+def start_page(session_only):
+    """SK: Stránka pre toho, kto otvorí adresu servera namiesto odkazu. Token na nej nesmie byť: adresu vidí každý.
+
+    EN: Page for whoever opens the server address instead of the link. It must not show the token: anyone can open it.
+    """
+    link, more = (("SPOLOČNÁ PREHLIADKA", "Then open the scene file (.ply) there: this server sends no pictures.")
+                  if session_only else ("VIEWER or SPOLOČNÁ PREHLIADKA", "The scene appears there by itself."))
+    return f"""<!DOCTYPE html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bachelor 3D: server is running</title>
+<style>body {{ font: 17px/1.5 system-ui, sans-serif; max-width: 34em; margin: 12vh auto; padding: 0 1em;
+background: #111; color: #ddd }}</style>
+<h1>The server is running</h1>
+<p>This address is only for the viewer, there is nothing to see here.</p>
+<p>Open the whole link printed next to <b>{link}</b> where the server was started,
+or ask the person who started it to send you that link. {more}</p>
+</html>
+""".encode()
+
+
 def make_handler(renderer, token):
     """renderer None: iba spoločná prehliadka, bez snímok. / renderer None: only shared viewing, no frames."""
     session = Session()
@@ -275,6 +295,8 @@ def make_handler(renderer, token):
         def do_GET(self):
             t0 = time.perf_counter()
             url = urlparse(self.path)
+            if url.path == "/":
+                return self.send(200, start_page(renderer is None), "text/html; charset=utf-8")
             if url.path == "/health" and renderer is None:
                 return self.send(200, b"ok session only\n")
             if url.path == "/health":

@@ -117,10 +117,37 @@ def test_http_handler_token_validation_and_timing_headers():
         assert status(f"/render?{pose}") == 403
         assert status("/render?token=secret&x=1") == 400
         assert status("/nope") == 404
+        page = urllib.request.urlopen(base + "/")
+        text = page.read().decode()
+        assert page.headers["Content-Type"].startswith("text/html") and "VIEWER" in text
+        assert "secret" not in text  # adresu servera vidí každý / anyone can open the server address
         r = urllib.request.urlopen(f"{base}/render?token=secret&{pose}")
         assert r.read() == b"\xff\xd8jpeg" and r.headers["Content-Type"] == "image/jpeg"
         assert r.headers["Access-Control-Allow-Origin"] == "*"
         assert float(r.headers["X-Render-Ms"]) == 1.5 and float(r.headers["X-Server-Ms"]) >= 0
+    finally:
+        server.shutdown()
+
+
+def test_session_only_server_explains_itself():
+    import threading
+    import urllib.error
+    import urllib.request
+    from http.server import ThreadingHTTPServer
+
+    from gpu.render_server import make_handler
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(None, "secret"))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        text = urllib.request.urlopen(base + "/").read().decode()
+        assert "SPOLOČNÁ PREHLIADKA" in text and ".ply" in text and "secret" not in text
+        # podľa týchto dvoch odpovedí viewer prejde do režimu klienta / by these two answers the viewer goes to client mode
+        assert urllib.request.urlopen(base + "/health").read().startswith(b"ok session only")
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(base + "/render?token=secret&x=0&y=0&z=5&yaw=0&pitch=0")
+        assert e.value.code == 404
     finally:
         server.shutdown()
 
