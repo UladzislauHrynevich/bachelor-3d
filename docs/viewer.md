@@ -1,6 +1,6 @@
 # Viewer (client-side 3DGS rendering)
 
-Code: [`viewer/`](../viewer/). Start: `cd viewer && npm install && npm run dev` → http://localhost:5173; `npm test` runs the self-checks of the modules without a browser.
+Code: [`viewer/`](../viewer/). Start: `cd viewer && npm ci && npm run dev` → http://localhost:5173; `npm test` runs the self-checks of the modules without a browser.
 
 Role in the thesis (author's decision, 2026-12-04): the client variant of the viewer (rendering in the browser), compared by latency with the server variant (gsplat rendering on a GPU in Colab/Kaggle, reached through a tunnel). Measured: motion-to-photon, frame render time / FPS, breakdown of the delay by stage.
 
@@ -62,6 +62,8 @@ Build a browser tool that, without installation and without a CUDA GPU, can:
 | `src/remote.test.ts` | Self-check of `remote.ts`: URL, headers, orbit |
 | `src/route.ts`, `src/route.test.ts` | Filming route: pose by time, sideways shift, distance to the nearest filming camera; self-check |
 | `src/session.ts`, `src/overlay.ts`, `src/session.test.ts` | Shared viewing: exchange of cameras and markers, drawing them over the frame; self-check |
+| `src/avatar.ts`, `src/look.ts`, `src/look.test.ts` | Avatar from the name, mouse sensitivity; self-check |
+| `src/touch.ts`, `src/link.ts`, `src/touch.test.ts` | Touch control and double tap, parameters of the page address; self-check |
 | `src/tilt.ts`, `src/tilt.test.ts` | Horizon levelling; self-check |
 
 `ply.ts` is kept separate from rendering on purpose: it can be tested in Node
@@ -211,7 +213,7 @@ The route button (`#route`) moves the camera where the phone went (first circle,
 
 COLMAP axes are not tied to the vertical, so a scene can be tilted. Z / C rotate the scene around the viewing direction; the tilt is remembered for the file name. It works only in client mode. The tilt is reset before the filming route starts, because the route is recorded in file coordinates.
 
-**Not verified:** both functions on the real model of the room, so far only on synthetic scenes.
+The filming route was used on the real model of the room in the viewing test on 2026-12-25. **Not verified:** horizon levelling on it.
 
 ### Trial run (check that it works, not a result)
 
@@ -282,13 +284,15 @@ Several people open one link, see each other's cameras in the scene and point at
 
 Limits: in server mode the browser has no depth, so cameras and markers are visible through objects; the camera icon has a constant size on the screen. The program does not check that everyone in client mode has opened the same file. Turn shared viewing off for speed measurements.
 
+On 2026-12-25 two people on two computers used it over the internet on the real model of the room, in client mode and in server mode with gsplat on a GPU.
+
 Checked in headless Chromium on a synthetic room with fake rendering: three participants (client mode, server mode and a Pixel 7 emulation), the markers were on the chosen objects for everyone, also after horizon levelling; leaving and closing the page remove the participant. On one computer with an added delay of 100 ms per request, a camera change reached the second participant in 112–207 ms, median 151 ms (30 measurements, until the response was received, without the smoothing on the screen).
 
 **Fixed on 2026-12-25: marker beside the object.** In the viewing test in server mode the marker lay on the pot for the person who placed it and beside the pot for the other one. `/pick` returned the mean depth of all Gaussians on the ray (gsplat `ED`), which lies between fog, the object and the wall behind it. The owner does not see the error, because the point stays on their own ray. On a synthetic scene with fog, an object and a wall the mean depth gives the same symptom, the new depth lies on the object. The real room model was not available for the check.
 
 Checked on 2026-12-25 in headless Chromium with a real `--session-only` server and two participants: the link, the return from server mode, the sensitivity (100 px: 20° at 1, 50 px: 20° at 2), avatars inside and outside the frame. A server-mode link with fake rendering and the columns of the CSV work as before.
 
-**Not verified:** the new `/pick` on the GPU server with the real room model, a real tunnel, the real model of the room, Firefox and Safari, a real phone, the effect on the frame rate on an ordinary computer.
+**Not verified:** the new `/pick` on the GPU server with the real room model, three or more people at once on real computers, Firefox and Safari, a real phone, the effect on the frame rate on an ordinary computer.
 
 ### Viewer on other devices
 

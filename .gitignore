@@ -8,7 +8,6 @@ __pycache__/
 storage/projects/*
 !storage/projects/.gitkeep
 .vscode/
-backend/database/docs/colabe.md
 
 # Claude / lokálne poznámky / Claude / local notes
 CLAUDE.md

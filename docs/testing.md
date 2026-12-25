@@ -6,6 +6,14 @@
 .venv/bin/python -m pytest -q
 ```
 
+In a fresh environment from `requirements.txt` five tests or whole test files are skipped. All but the training test run after
+
+```bash
+.venv/bin/pip install pycolmap==4.2.1 scipy opencv-python-headless
+```
+
+and with the program `chisel` in `PATH` (what GitHub does). `tests/test_train_options.py` also needs torch and gsplat.
+
 The system `python` has no pytest, so the tests run only from `.venv`. The video tests need `ffmpeg` and `ffprobe` in `PATH`; otherwise they are skipped (`skipif`).
 
 `tests/conftest.py` sets `DATABASE_URL=sqlite://` if the variable is not set: the tests replace the database with SQLite in memory, so they do not need `.env`, PostgreSQL or `psycopg2`. Dependencies: `requirements.txt`.
@@ -109,17 +117,25 @@ Needs `numpy` and `opencv-python-headless`; without numpy the whole file is skip
 - The whole `train_3dgs.py` on a CPU with the real gsplat strategies and a simplified renderer: MCMC, absgrad, reset, validation views. Needs torch, gsplat and pycolmap, otherwise skipped. This does not check quality.
 - The whole `colmap_reference.py` on a synthetic scene (needs pycolmap and OpenCV).
 
+### `tests/test_gpu_connection.py`, `tests/test_tunnel.py`: connection to the GPU notebook
+The link from the notebook, start and end of the connection from the page, only allowed addresses; restart of a dead tunnel. With `chisel` installed also a real connection on one machine.
+
+### `tests/test_start.py`: launcher `scripts/start.py`
+Update of a clean `main` only, own changes stay, start without a network, autostart files. Preparing the database is not tested.
+
+### `tests/test_models.py`, `tests/test_notebooks.py`
+- Trained scenes on the disk and inside `.zip` are found and served, ordinary point clouds are left out.
+- The code cells of the notebooks have valid syntax.
+
 ## What the tests do NOT cover (known gaps)
 
 | Part | Why it matters |
 |---|---|
-| `POST /projects`, `POST /projects/{id}/images` | the main way of uploading images |
-| HTTP endpoints `process`, `claim`, `complete`, `fail`, `retry`, `POST result` | the logic is covered at the service level, the routes and response codes are not |
 | `backend/worker/worker.py` except `upload_result` (claim, download, extract, main loop) | the worker was checked only by a manual end-to-end run |
 | `backend/worker/pipeline.py` (`run_colmap`) | COLMAP is not installed locally; checked by a manual run outside this machine |
 | `backend/project_manager.py`, `scripts/upload_dataset.py` | — |
-| Alembic migrations, work with a real PostgreSQL | the tests use SQLite and `create_all` |
+| Alembic migrations, work with a real PostgreSQL | the tests use SQLite and `create_all`; on GitHub the migrations run on PostgreSQL separately |
 | `frontend/index.html` (JS) | only a check that the page is returned |
 | `gpu/render_server.py`: `load_gaussians`, `Renderer.render`, tunnel | need CUDA, torch and gsplat; checked only by a run on Kaggle |
 | `gpu/room_poses.py`: features and matching with masks, training in `gpu/run_room.py` | need images and a GPU; the mapping was checked by hand on synthetic pycolmap data |
-| `viewer/` (TypeScript) | own tests: `cd viewer && npm test` (`ply.ts`, `metrics.ts`, `remote.ts`, `route.ts`, `tilt.ts`) |
+| `viewer/` (TypeScript) | own tests: `cd viewer && npm test` for the modules without a browser; `main.ts` is checked by hand |

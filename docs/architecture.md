@@ -449,6 +449,7 @@ POST /projects/{project_id}/images
 GET  /projects/{project_id}/input                           [W]
 
 POST /projects/{project_id}/video
+GET  /videos/recommended-frame-count?duration_s=<seconds>
 GET  /projects/{project_id}/videos/{video_id}
 GET  /projects/{project_id}/videos/{video_id}/frames
 GET  /projects/{project_id}/videos/{video_id}/frames/{filename}
@@ -514,7 +515,8 @@ Client                       Rendering server (gsplat)
 ```
 
 Transport: individual JPEG frames over HTTP, not a stream. The viewer
-keeps at most one request in flight and always asks for the latest pose.
+keeps several requests in flight (chosen from the measured round trip, at most
+10) and always asks for the latest pose.
 Both modes record frame rate and latency (CSV export, orbit benchmark);
 details in `docs/viewer.md`.
 
@@ -541,7 +543,7 @@ downscale 4, undistorted PINHOLE images.
 | L | models of A, E, G | speed of the rendering server, no training (`bench_render.py`, `docs/expL.md`) | done |
 | Z | 112 / 100 / 75 | `grow_grad2d` 0.0004 at every N, compared with E | planned |
 
-Series A–D ran without opacity reset (see section 15). PSNR of every test
+How to repeat the series: `docs/experiments.md`. Series A–D ran without opacity reset (see section 15). PSNR of every test
 view for A–G is in `docs/data/psnr_per_view.csv`.
 
 Second scene: own video of a room, 300 frames. Every 8th registered frame
@@ -710,9 +712,12 @@ Analysis → Conclusions
 [ ] Worker with the 3dgs pipeline run on a GPU as a full job (claim →
     result). Its COLMAP and training steps already ran on a Colab T4,
     called directly from a notebook
-[ ] Rendering server over the internet together with the viewer: latency
+[x] Rendering server over the internet together with the viewer (Colab T4,
+    Cloudflare tunnel): latency measured on the filming route
+[x] Shared viewing: cameras, names and markers of several people
+[x] Launcher `scripts/start.py` and GPU connection from the web page
 [ ] Series Z: `grow_grad2d` 0.0004 at N = 112 / 100 / 75 on South Building
-[ ] User testing
+[ ] User testing: two of three participants done (25 December 2026)
 [ ] Analysis and thesis text
 ```
 
@@ -726,9 +731,8 @@ Phase 3  Video upload, frame extraction, subsets          (done)
 Phase 4  Evaluation pipeline and metrics                  (done)
 Phase 5  Baseline and degradation curve (series A–C)      (done)
 Phase 6  Settings at reduced image count (D, G, X–Z)      (in progress)
-Phase 7  Rendering server + client viewer                 (implemented; server speed
-                                                           measured; latency over the
-                                                           internet and user testing open)
+Phase 7  Rendering server + client viewer                 (implemented and measured;
+                                                           user testing in progress)
 Phase 8  Analysis and thesis text
 ```
 

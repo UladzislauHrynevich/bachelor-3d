@@ -1,6 +1,6 @@
 # SK: Backend (FastAPI + PostgreSQL), worker a testy.
-# Overené: Python 3.13–3.14, testy 64 passed.
-# EN: Backend (FastAPI + PostgreSQL), worker and tests. Verified: Python 3.13–3.14, tests 64 passed.
+# Overené: Python 3.13–3.14.
+# EN: Backend (FastAPI + PostgreSQL), worker and tests. Verified: Python 3.13–3.14.
 fastapi>=0.141
 uvicorn[standard]>=0.30
 python-multipart>=0.0.9
