@@ -171,6 +171,31 @@ def recommend_frame_count(duration_s: float | None) -> dict:
             "seconds_per_frame": round(duration_s / count, 2)}
 
 
+def frame_count_for_interval(duration_s: float | None, interval_s: float) -> int:
+    """SK: Počet snímok pri jednej snímke za interval_s sekúnd, zaokrúhlený na celé číslo. Snímky sa aj potom rozložia
+    rovnomerne po celom videu, takže skutočný rozostup sa od interval_s môže mierne líšiť. Počet mimo povolených hraníc
+    je chyba: potichu upravený interval by nebol ten, ktorý používateľ zadal.
+
+    EN: Number of frames for one frame every interval_s seconds, rounded to an integer. The frames are still spread
+    evenly over the whole video, so the real spacing may differ slightly from interval_s. A number outside the allowed
+    limits is an error: a silently changed interval would not be the one the user asked for."""
+    if not duration_s or duration_s <= 0:
+        raise InvalidVideoError(
+            "The video length is unknown, set the number of frames instead"
+        )
+    # SK: hranice sa kontrolujú pred int(): pri veľmi malom intervale je podiel nekonečný
+    # EN: the limits are checked before int(): for a tiny interval the quotient is infinite
+    count = duration_s / interval_s + 0.5
+    if not MIN_FRAME_COUNT <= count < MAX_FRAME_COUNT + 1:
+        problem = "few" if count < MIN_FRAME_COUNT else "many"
+        raise InvalidVideoError(
+            f"One frame every {interval_s:g} s gives too {problem} frames for a "
+            f"video of {duration_s:.1f} s, allowed are {MIN_FRAME_COUNT} to "
+            f"{MAX_FRAME_COUNT}"
+        )
+    return int(count)
+
+
 # ---------------------------------------------------------------- nahratie / upload
 
 def save_upload_stream(source_file, destination: Path,
@@ -290,12 +315,15 @@ def probe_video(path: Path) -> dict:
 
 def register_video(project_id, video_id, upload_file,
                    requested_frame_count: int | None = None,
-                   selection: str = "uniform") -> dict:
-    """SK: Uloží nahrané video, zistí jeho vlastnosti a zapíše video.json (stav 'uploaded'). Bez requested_frame_count
-    sa použije odporúčaný počet. Pri chybe sa priečinok videa odstráni.
+                   selection: str = "uniform",
+                   interval_s: float | None = None) -> dict:
+    """SK: Uloží nahrané video, zistí jeho vlastnosti a zapíše video.json (stav 'uploaded'). Počet snímok určí
+    requested_frame_count alebo interval_s (jedna snímka za toľko sekúnd), inak sa použije odporúčaný počet. Pri chybe
+    sa priečinok videa odstráni.
 
     EN: Save the uploaded video, probe it and write video.json (status
-    'uploaded'). Without requested_frame_count the recommended number is used.
+    'uploaded'). The number of frames comes from requested_frame_count or
+    interval_s (one frame per that many seconds), else the recommended one is used.
     On any error the video directory is removed."""
     video_directory = get_video_directory(project_id, video_id)
     original_filename = upload_file.filename or ""
@@ -308,6 +336,13 @@ def register_video(project_id, video_id, upload_file,
         size_bytes = save_upload_stream(upload_file.file, source_path)
         probe = probe_video(source_path)
         recommendation = recommend_frame_count(probe["duration_s"])
+        if requested_frame_count:
+            frame_count, source = requested_frame_count, "user"
+        elif interval_s:
+            frame_count = frame_count_for_interval(probe["duration_s"], interval_s)
+            source = "interval"
+        else:
+            frame_count, source = recommendation["frame_count"], "recommended"
 
         metadata = {
             "video_id": str(video_id),
@@ -316,12 +351,9 @@ def register_video(project_id, video_id, upload_file,
             "source_file": source_path.name,
             "size_bytes": size_bytes,
             **probe,
-            "requested_frame_count": (
-                requested_frame_count or recommendation["frame_count"]
-            ),
-            "frame_count_source": (
-                "user" if requested_frame_count else "recommended"
-            ),
+            "requested_frame_count": frame_count,
+            "frame_count_source": source,
+            "requested_interval_s": interval_s,
             "recommendation": recommendation,
             "frame_selection": selection,
             "extracted_frame_count": 0,

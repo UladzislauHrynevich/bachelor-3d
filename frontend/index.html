@@ -150,15 +150,23 @@
           Recommended number of frames<span id="frame-recommended"></span></label>
       </div>
       <div class="row">
-        <label><input type="radio" name="frame-mode" value="own"> Custom</label>
+        <label><input type="radio" name="frame-mode" value="own"> Custom number</label>
         <input id="frame-count" type="number" min="10" max="2000" step="1" value="300"
                aria-label="Custom number of frames (10–2000)" disabled>
-        <button id="video-upload" disabled>Upload video</button>
+      </div>
+      <div class="row">
+        <label><input type="radio" name="frame-mode" value="interval"> One frame every</label>
+        <input id="frame-interval" type="number" min="0.01" step="any" value="1"
+               aria-label="Seconds between frames" disabled> s
+        <span id="frame-interval-count" class="muted"></span>
       </div>
       <div id="frame-hint" class="muted"></div>
       <div class="row">
         <input id="frame-sharp" type="checkbox">
         <label for="frame-sharp">Pick the sharpest frames and skip near-duplicates</label>
+      </div>
+      <div class="row">
+        <button id="video-upload" disabled>Upload video</button>
       </div>
       <div class="row" id="video-progress-row" hidden>
         <progress id="video-progress" max="100" value="0"></progress>
@@ -450,8 +458,27 @@ function frameMode() {
 }
 
 for (const radio of document.querySelectorAll("input[name=frame-mode]")) {
-  radio.addEventListener("change", () => { $("frame-count").disabled = frameMode() !== "own"; });
+  radio.addEventListener("change", () => {
+    $("frame-count").disabled = frameMode() !== "own";
+    $("frame-interval").disabled = frameMode() !== "interval";
+  });
 }
+
+// SK: Dĺžka vybraného videa v sekundách; null, kým sa nezistí alebo ak prehliadač formát neprečíta.
+// EN: Length of the chosen video in seconds; null until it is known or if the browser cannot read the format.
+let videoSeconds = null;
+
+// Rovnaký výpočet ako na serveri / Same rule as on the server: frame_count_for_interval
+function intervalFrames() {
+  return Math.floor(videoSeconds / Number($("frame-interval").value) + 0.5);
+}
+
+function showIntervalFrames() {
+  const known = videoSeconds && Number($("frame-interval").value) > 0;
+  $("frame-interval-count").textContent = known ? `≈ ${intervalFrames()} frames` : "";
+}
+
+$("frame-interval").addEventListener("input", showIntervalFrames);
 
 function videoDuration(file) {
   return new Promise((resolve) => {
@@ -471,9 +498,14 @@ async function showRecommendation() {
   const file = $("video-file").files[0];
   $("frame-recommended").textContent = "";
   $("frame-hint").textContent = "";
+  videoSeconds = null;
+  showIntervalFrames();
   if (!file) return;
   let r = null;
   const seconds = await videoDuration(file);
+  if ($("video-file").files[0] !== file) return;
+  videoSeconds = seconds;
+  showIntervalFrames();
   if (seconds) {
     try {
       r = await api("GET", `/videos/recommended-frame-count?duration_s=${seconds}`);
@@ -503,6 +535,13 @@ $("video-upload").addEventListener("click", async () => {
   if (own && (!Number.isInteger(frameCount) || frameCount < 10 || frameCount > 2000)) {
     return setMsg(msg, "The number of frames must be an integer from 10 to 2000", "err");
   }
+  const interval = frameMode() === "interval" ? Number($("frame-interval").value) : null;
+  if (interval !== null) {
+    if (!(interval > 0)) return setMsg(msg, "The time between frames must be greater than 0 s", "err");
+    if (videoSeconds && (intervalFrames() < 10 || intervalFrames() > 2000)) {
+      return setMsg(msg, `One frame every ${interval} s gives ${intervalFrames()} frames, allowed are 10 to 2000`, "err");
+    }
+  }
   if (file.size > MAX_VIDEO_SIZE) {
     return setMsg(msg, `The file (${fmtBytes(file.size)}) exceeds the 2 GB limit`, "err");
   }
@@ -510,6 +549,7 @@ $("video-upload").addEventListener("click", async () => {
   const form = new FormData();
   form.append("video", file, file.name);
   if (own) form.append("frame_count", String(frameCount));
+  if (interval !== null) form.append("frame_interval_s", String(interval));
   form.append("frame_selection", $("frame-sharp").checked ? "sharp" : "uniform");
 
   const btn = $("video-upload");
@@ -561,6 +601,7 @@ function renderVideo(v) {
   $("vi-total").textContent = v.total_frames ?? "—";
   $("vi-extracted").textContent = `${v.extracted_frame_count} of ${v.requested_frame_count} requested`
     + (v.frame_count_source === "recommended" ? " (recommended number)" : "")
+    + (v.frame_count_source === "interval" ? ` (one frame every ${v.requested_interval_s} s)` : "")
     + (v.dropped_duplicates ? `, near-duplicates skipped: ${v.dropped_duplicates}` : "");
   $("vi-error").textContent = v.error || "";
 }

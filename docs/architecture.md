@@ -374,7 +374,7 @@ Storage answers: *where is the actual data?*
 Upload (images or video)
      │
      ▼
-Frame extraction (backend, FFmpeg, frame_count)
+Frame extraction (backend, FFmpeg, frame_count or frame_interval_s)
      │
      ▼
 Train / test split: every 8th image (sorted by name) is a test view
@@ -408,10 +408,21 @@ POST /projects/{project_id}/video
   video        video file, at most 2 GB
   frame_count  number of frames to extract: 10–2000; without it the
                recommended number is used
+  frame_interval_s  one frame every so many seconds, instead of frame_count
   frame_selection  uniform (default) or sharp
 
 GET /videos/recommended-frame-count?duration_s=<seconds>
 ```
+
+`frame_interval_s` sets how often frames are taken. The server computes the
+number of frames as video length / interval, rounded to an integer
+(`frame_count_for_interval`), and spreads them evenly over the whole video as
+with `frame_count`. The real spacing therefore equals length / number of frames
+and may differ slightly from the interval: a 268 s video with one frame every
+5 s gives 54 frames, 4.96 s apart. An interval that gives fewer than 10 or more
+than 2000 frames is refused (400), and so are both fields together (422).
+`video.json` stores `requested_interval_s`, `requested_frame_count` and
+`frame_count_source` (`recommended`, `user` or `interval`).
 
 Recommended number (`recommend_frame_count`): one frame per second, at least
 200 and at most 300. A video shorter than 200 s is sampled more densely, but at
