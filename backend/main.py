@@ -26,6 +26,19 @@ VIEWER_ORIGINS = [
 ]
 
 
+class FreshFiles(StaticFiles):
+    """SK: Prehliadač sa pred použitím uloženej stránky opýta, či sa nezmenila. Bez toho si ju nechá podľa odhadu aj
+    niekoľko dní a po aktualizácii systému ukazuje starú verziu.
+
+    EN: The browser asks whether a stored page has changed before using it. Without this it keeps the page for an
+    estimated time, even days, and shows the old version after an update of the system.
+    """
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     close_interrupted_videos()
@@ -54,7 +67,7 @@ def open_page():
     return RedirectResponse("/ui/")
 
 
-app.mount("/ui", StaticFiles(directory="frontend", html=True))
+app.mount("/ui", FreshFiles(directory="frontend", html=True))
 
 # SK: zostavený viewer (cd viewer && npm run build) z rovnakej adresy ako API, preto netreba CORS ani druhý server;
 # kým nie je zostavený, /viewer/ vracia 404
@@ -62,4 +75,4 @@ app.mount("/ui", StaticFiles(directory="frontend", html=True))
 # server is needed; until it is built, /viewer/ returns 404
 VIEWER_DIST = Path(__file__).resolve().parent.parent / "viewer" / "dist"
 VIEWER_DIST.mkdir(parents=True, exist_ok=True)
-app.mount("/viewer", StaticFiles(directory=VIEWER_DIST, html=True))
+app.mount("/viewer", FreshFiles(directory=VIEWER_DIST, html=True))

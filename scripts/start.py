@@ -336,6 +336,10 @@ def main():
         if os.fork() == 0:
             open_page(wait_s=60)
             os._exit(0)
+    # SK: /tmp je na Arch Linuxe v pamäti RAM; nahrávané video (do 2 GB) a vstupný ZIP patria na disk
+    # EN: /tmp on Arch Linux is in RAM; an uploaded video (up to 2 GB) and the input ZIP belong on the disk
+    if os.access("/var/tmp", os.W_OK):
+        os.environ.setdefault("TMPDIR", "/var/tmp")
     os.chdir(ROOT)
     os.execv(PYTHON, [str(PYTHON), "-m", "uvicorn", "backend.main:app", "--port", str(PORT)])
 
