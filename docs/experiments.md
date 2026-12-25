@@ -76,7 +76,9 @@ The input is a private video, so the numbers cannot be repeated by others, but t
 ## Added repeats
 
 `gpu/run_repeats.py` on Kaggle T4 x2, inputs as above: `B` trains the subsets of series B with the opacity reset and seeds 0, 1, 2
-(12 runs), `room` adds seed 2 to series X and Y (8 runs). The status is planned; so far only checked with a stand-in for training.
+(12 runs), `room` adds seed 2 to series X and Y (8 runs), `FG` adds
+9 runs at 50 images: series G at 30,000 steps with densification only up to step 7,500, and two more seeds for each random subset
+of series F. The status is planned; so far only checked with a stand-in for training.
 
 ## Checked without a GPU
 

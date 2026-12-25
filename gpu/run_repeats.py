@@ -1,10 +1,12 @@
 """SK: Doplnené opakovania, Kaggle "GPU T4 x2", dva behy naraz.
 
-    python run_repeats.py B|room [train_3dgs.py] [splits.json]
+    python run_repeats.py B|room|FG [train_3dgs.py] [splits.json]
 
 B:    South Building, vnorené podmnožiny série B (101, 79, 57, 35 snímok) s resetom nepriehľadnosti, seed 0, 1, 2.
       Nastavenia ako v sérii E, líšia sa iba podmnožiny.
 room: tretí seed (2) sérií X a Y: 228, 150, 100, 50 snímok, prah grow_grad2d 0,0002 (predvolený) a 0,0004.
+FG:   South Building, 50 snímok. G: rovnomerný výber, 30 000 krokov, zahusťovanie iba do kroku 7 500, seed 0, 1, 2 (oddelí
+      zahusťovanie od počtu krokov). F: každý z troch náhodných výberov s dvoma ďalšími seedmi (oddelí výber od seedu).
 Vstupy sa hľadajú v /kaggle/input. LIMIT_H (hodiny): nový beh sa nezačne, ak by relácia mohla trvať dlhšie.
 
 EN: Added repeats, Kaggle "GPU T4 x2", two runs at a time.
@@ -12,6 +14,9 @@ EN: Added repeats, Kaggle "GPU T4 x2", two runs at a time.
 B:    South Building, nested subsets of series B (101, 79, 57, 35 images) with the opacity reset, seeds 0, 1, 2.
       Settings as in series E, only the subsets differ.
 room: third seed (2) of series X and Y: 228, 150, 100, 50 images, threshold grow_grad2d 0.0002 (default) and 0.0004.
+FG:   South Building, 50 images. G: uniform choice, 30,000 steps, densification only up to step 7,500, seeds 0, 1, 2
+      (separates densification from the number of steps). F: each of the three random subsets with two more seeds
+      (separates the subset from the seed).
 The inputs are looked up in /kaggle/input. LIMIT_H (hours): a new run does not start if the session could exceed it.
 """
 import glob
@@ -24,6 +29,7 @@ import time
 from pathlib import Path
 
 GROW = '{"grow_grad2d": 0.0004}'
+STOP = '{"refine_stop_iter": 7500}'
 HERE = Path(__file__).parent
 
 
@@ -35,6 +41,9 @@ JOBS = {
     "B": [(f"expBR_n{n}_s{s}", s, n, key, "") for s in (0, 1, 2) for key, n in (("0.9", 101), ("0.7", 79), ("0.5", 57), ("0.3", 35))],
     "room": [(f"expY_{k}_n{'all' if n == 228 else n}_s2", 2, n, None, st)
              for n in (228, 100, 150, 50) for k, st in (("base", ""), ("grow4", GROW))],
+    "FG": [(f"expG_stop7500_s{s}_n50", s, 50, "rovnomerne50", STOP) for s in (0, 1, 2)]
+          + [(f"expF_nahodne{subset}_s{(subset + i) % 3}_n50", (subset + i) % 3, 50, f"nahodne50_s{subset}", "")
+             for i in (1, 2) for subset in (0, 1, 2)],
 }
 # SK: snímky, zmenšenie, počet testovacích pohľadov, najdlhší beh v hodinách
 # EN: images, downscale, number of test views, the longest run in hours
@@ -42,6 +51,8 @@ SCENES = {
     "B": ("colmap_reference_20261203-1427/sparse/0", "P1180141.JPG", "4", 16, 0.7),
     "room": ("rec/mask/sparse_default/0", "vid_35ff98e6_f*.jpg", "2", 33, 1.4),
 }
+SCENES["FG"] = (*SCENES["B"][:4], 0.9)
+SPLITS = {"FG": "south-building-expF.json"}
 
 
 def say(*parts, sep=" "):
@@ -57,7 +68,8 @@ def find(pattern):
     return found[0]
 
 
-def main(kind, script=HERE / "train_3dgs.py", splits=HERE / "splits" / "south-building.json"):
+def main(kind, script=HERE / "train_3dgs.py", splits=None):
+    splits = splits or HERE / "splits" / SPLITS.get(kind, "south-building.json")
     out = Path(os.environ.get("W", "/kaggle/working"))
     model, photo, downscale, tests, run_h = SCENES[kind]
     sparse, images = find(model), os.path.dirname(find(photo))
@@ -81,11 +93,12 @@ def main(kind, script=HERE / "train_3dgs.py", splits=HERE / "splits" / "south-bu
         if code:
             return code
         m = json.loads((out / name / "metrics.json").read_text())
-        resets = [3000, 6000, 9000, 12000] if steps == 30000 else []
+        stop = json.loads(strategy or "{}").get("refine_stop_iter", 15000)
+        resets = [r for r in (3000, 6000, 9000, 12000) if r < min(stop, steps)]
         wrong = [what for what, ok in {
             "undistorted": m["undistorted"], "num_train": m["num_train"] == n, "num_test": m["num_test"] == tests,
             "strategy": m["strategy"] == strategy, "seed": m["seed"] == seed, "reset": m["opacity_reset_steps"] == resets,
-            "split_key": m["split_key"] == key}.items() if not ok]
+            "split_key": m["split_key"] == key, "steps": m["steps"] == steps}.items() if not ok]
         if wrong:
             say("WRONG SETTING", name, wrong)
             return 1
