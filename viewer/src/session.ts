@@ -20,7 +20,7 @@ const SMOOTH_MS = 80;
 const COLORS = ["#ff6b5e", "#4fc3f7", "#ffd54f", "#81c784", "#ba68c8", "#ff9f43", "#f48fb1", "#b0bec5"];
 
 export const colorOf = (n: number) => COLORS[(n - 1) % COLORS.length];
-export const nameOf = (p: { n: number; name: string }) => p.name || `Гость ${p.n}`;
+export const nameOf = (p: { n: number; name: string }) => p.name || `Guest ${p.n}`;
 
 export class SharedSession {
   people = new Map<number, Person>();
@@ -87,7 +87,7 @@ export class SharedSession {
       const text = await res.text();
       // medzitým odišiel alebo sa pripojil inam / left or joined elsewhere meanwhile
       if (!this.active || id !== this.id) return;
-      const fatal: Record<number, string> = { 403: "неверный токен", 404: "сервер без совместного просмотра", 409: "нет свободных мест" };
+      const fatal: Record<number, string> = { 403: "wrong token", 404: "this server has no shared viewing", 409: "no free places" };
       if (fatal[res.status]) return this.stop(fatal[res.status]);
       if (!res.ok) throw new Error(`${res.status} ${text.slice(0, 60)}`);
       if (seq <= this.shownSeq) return;

@@ -26,7 +26,7 @@ answers[1](200, { you: 1, people: [person(10)] }); await settle();
 // staršia odpoveď príde neskôr / the older answer arrives later
 answers[0](200, { you: 1, people: [person(5)] }); await settle();
 const p = s.people.get(2)!;
-assert.deepEqual([s.you, p.pos.x, p.to.pos[0], nameOf(p)], [1, 10, 10, "Гость 2"]);
+assert.deepEqual([s.you, p.pos.x, p.to.pos[0], nameOf(p)], [1, 10, 10, "Guest 2"]);
 void send(); answers[2](200, { you: 1, people: [person(20, [0, 0, 0])] }); await settle();
 s.smooth(80); // jedna časová konštanta: 63 % cesty / one time constant: 63 % of the way
 near(p.pos.x, 10 + 10 * (1 - Math.exp(-1)));
@@ -40,7 +40,7 @@ void send(); answers[5](502); await settle();
 assert.ok(s.active && s.error.startsWith("502")); // spadnutý tunel: skúša ďalej / a dropped tunnel: keeps trying
 (s as any).retryAt = 0;
 void send(); answers[6](403); await settle();
-assert.deepEqual([s.active, s.error], [false, "неверный токен"]); // nesprávny token nie / a wrong token does not
+assert.deepEqual([s.active, s.error], [false, "wrong token"]); // nesprávny token nie / a wrong token does not
 
 // --- SK: premietanie: rovnaký pixel ako three.js, orezanie, okraj obrazu ---
 // --- EN: projection: the same pixel as three.js, clipping, edge of the picture ---

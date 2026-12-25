@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -40,57 +40,57 @@
     <h1>Splat Editor</h1>
     <input type="file" id="file" accept=".ply,.splat,.spz,.ksplat,.sog" />
     <fieldset>
-      <legend>Камера</legend>
+      <legend>Camera</legend>
       <label>x <input type="number" id="pose-x" step="0.1" /></label>
       <label>y <input type="number" id="pose-y" step="0.1" /></label>
       <label>z <input type="number" id="pose-z" step="0.1" /></label>
       <label>yaw° <input type="number" id="pose-yaw" step="1" /></label>
       <label>pitch° <input type="number" id="pose-pitch" step="1" /></label>
-      <label>скорость, ед./с <input type="number" id="speed" min="0" step="any" /></label>
-      <small>WASD — движение, Q/E — вниз/вверх, Shift — быстрее, +/− — скорость, мышь с зажатой кнопкой — поворот. На телефоне: один палец — поворот, два — движение (развести — вперёд)</small>
-      <button id="tilt-reset" class="secondary">Сбросить наклон</button>
-      <small>Z / C — выровнять горизонт (Shift — быстрее). Выровняй один вид, повернись на 90° и выровняй ещё раз. Наклон запоминается для файла; только режим «клиент».</small>
+      <label>speed, units/s <input type="number" id="speed" min="0" step="any" /></label>
+      <small>WASD: move, Q/E: down/up, Shift: faster, +/−: speed, drag with the mouse: look around. On a phone: one finger looks around, two fingers move (spread them to go forward).</small>
+      <button id="tilt-reset" class="secondary">Reset tilt</button>
+      <small>Z / C: level the horizon (Shift: faster). Level one view, turn by 90° and level again. The tilt is remembered for the file; client mode only.</small>
     </fieldset>
     <fieldset>
-      <legend>Рендер</legend>
-      <label>режим <select id="mode"><option value="client">клиент (WebGL)</option><option value="server">сервер (gsplat)</option></select></label>
+      <legend>Rendering</legend>
+      <label>mode <select id="mode"><option value="client">client (WebGL)</option><option value="server">server (gsplat)</option></select></label>
       <label>URL <input type="text" id="srv-url" placeholder="https://….trycloudflare.com" /></label>
-      <label>токен <input type="text" id="srv-token" /></label>
+      <label>token <input type="text" id="srv-token" /></label>
       <label>JPEG q <input type="range" id="srv-q" min="30" max="95" step="5" value="80" /></label>
-      <label>размер <select id="srv-scale"><option value="1">100 %</option><option value="0.75">75 %</option><option value="0.5" selected>50 %</option><option value="0.25">25 %</option></select></label>
-      <label>запросов сразу <select id="srv-inflight"><option value="auto" selected>авто</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>8</option><option>10</option></select></label>
-      <small>Сервер: python gpu/render_server.py … --tunnel; ссылку на вьюер он печатает при старте. Размер — доля окна, отправляемая на сервер.</small>
+      <label>size <select id="srv-scale"><option value="1">100 %</option><option value="0.75">75 %</option><option value="0.5" selected>50 %</option><option value="0.25">25 %</option></select></label>
+      <label>parallel requests <select id="srv-inflight"><option value="auto" selected>auto</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>8</option><option>10</option></select></label>
+      <small>Server: python gpu/render_server.py … --tunnel; it prints the viewer link when it starts. Size is the share of the window resolution requested from the server.</small>
     </fieldset>
     <fieldset>
-      <legend>Вместе</legend>
-      <label>имя <input type="text" id="nickname" maxlength="24" placeholder="Гость" /></label>
-      <button id="join">Войти</button>
-      <button id="unmark" class="secondary" disabled>Убрать метку</button>
+      <legend>Together</legend>
+      <label>name <input type="text" id="nickname" maxlength="24" placeholder="Guest" /></label>
+      <button id="join">Join</button>
+      <button id="unmark" class="secondary" disabled>Remove marker</button>
       <div id="people"></div>
-      <small>Все, кто открыл ссылку «SPOLOČNÁ PREHLIADKA» с сервера, видят камеры друг друга. Двойной клик или двойное касание ставит метку в сцене. В режиме «клиент» у всех должен быть открыт один и тот же файл.</small>
+      <small>Everyone who opened the “SPOLOČNÁ PREHLIADKA” (shared viewing) link from the server sees the others' cameras. A double click or double tap places a marker in the scene. In client mode everyone must have the same file open.</small>
     </fieldset>
     <fieldset>
-      <legend>Замеры</legend>
-      <button id="rec">Запись</button>
-      <button id="csv" class="secondary" disabled>Скачать CSV</button>
-      <label>облёт, с <input type="number" id="orbit-sec" min="2" step="1" value="20" /></label>
-      <button id="orbit" class="secondary">Облёт</button>
-      <label>сдвиг <input type="number" id="route-shift" step="0.5" value="0" /></label>
-      <button id="route">Маршрут съёмки</button>
-      <small>Облёт — один круг вокруг сцены по одной и той же траектории с записью замеров: так клиент и сервер сравниваются на одинаковом движении. Маршрут съёмки — камера идёт там, где шёл телефон, тоже с записью замеров. Сдвиг уводит камеру с маршрута на новые ракурсы: + внутрь круга, − наружу, в единицах сцены.</small>
+      <legend>Measurements</legend>
+      <button id="rec">Record</button>
+      <button id="csv" class="secondary" disabled>Download CSV</button>
+      <label>orbit, s <input type="number" id="orbit-sec" min="2" step="1" value="20" /></label>
+      <button id="orbit" class="secondary">Orbit</button>
+      <label>shift <input type="number" id="route-shift" step="0.5" value="0" /></label>
+      <button id="route">Filming route</button>
+      <small>Orbit: one circle around the scene, always along the same path, with measurements recorded, so that client and server are compared on the same motion. Filming route: the camera follows the path of the phone, also with measurements recorded. Shift moves the camera off the route to new viewpoints: + into the circle, − outwards, in scene units.</small>
     </fieldset>
     <fieldset id="edit" disabled>
-      <legend>Обрезка (только .ply)</legend>
+      <legend>Crop (.ply only)</legend>
       <div id="axes"></div>
       <label>α ≥ <input type="range" id="opacity" min="0" max="1" step="0.01" value="0" /></label>
-      <label><input type="checkbox" id="showBox" checked /> рамка</label>
-      <button id="reset" class="secondary">Сброс</button>
-      <button id="export">Экспорт .ply</button>
+      <label><input type="checkbox" id="showBox" checked /> box</label>
+      <button id="reset" class="secondary">Reset</button>
+      <button id="export">Export .ply</button>
     </fieldset>
-    <div id="status">Перетащи файл в окно или выбери выше.</div>
+    <div id="status">Drop a file into the window or choose one above.</div>
   </div>
-  <button id="panel-toggle">Меню</button>
-  <div id="view"><canvas id="remote" hidden></canvas><canvas id="overlay" hidden></canvas><div id="hud"></div><div id="drop">Перетащи .ply / .splat / .spz сюда</div></div>
+  <button id="panel-toggle">Menu</button>
+  <div id="view"><canvas id="remote" hidden></canvas><canvas id="overlay" hidden></canvas><div id="hud"></div><div id="drop">Drop .ply / .splat / .spz here</div></div>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

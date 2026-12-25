@@ -1,5 +1,11 @@
 import json
+from datetime import timedelta
+from uuid import UUID
 from zipfile import ZipFile
+
+from sqlalchemy.orm import Session
+
+from backend.database.models import ProcessingJob, ProjectImage
 
 from tests.test_processing_api import api, create_job  # noqa: F401
 
@@ -53,3 +59,18 @@ def test_report_of_the_test_pipeline_is_empty_but_valid(api):  # noqa: F811
 def test_report_needs_a_completed_job(api):  # noqa: F811
     client, engine, _ = api
     assert client.get(f"/processing-jobs/{create_job(engine)[0]}/report").status_code == 409
+
+
+def test_report_ignores_images_added_after_the_job_started(api):  # noqa: F811
+    client, engine, root = api
+    used = [f"f{i:02d}.jpg" for i in range(10)]
+    job_id = finished_job(engine, root, {"colmap_run.json": COLMAP, "metrics.json": {"train_images": used}})
+    with Session(engine) as db:
+        job = db.get(ProcessingJob, UUID(str(job_id)))
+        job.started_at = job.created_at
+        for name, minutes in (("f00.jpg", -5), ("g00.jpg", 5)):
+            (root / str(job.project_id) / "input" / name).touch()
+            db.add(ProjectImage(project_id=job.project_id, original_name=name, storage_path=f"/x/{name}",
+                                size_bytes=0, created_at=job.created_at + timedelta(minutes=minutes)))
+        db.commit()
+    assert client.get(f"/processing-jobs/{job_id}/report").json()["gaps"] == []
