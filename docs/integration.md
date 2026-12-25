@@ -46,6 +46,12 @@ http://localhost:5173/?scene=http://127.0.0.1:8000/processing-jobs/<job_id>/scen
 
 The scene is downloaded with `fetch` and then takes the same path as a file from the disk (PLY parsing, cropping, measurements).
 
+## Comparing reconstructions
+
+`/ui/compare.html` shows all finished reconstructions in one table (`GET /reports`): images, quality, size, time, GPU memory and settings, with sorting and a CSV download. Jobs of the test worker are left out.
+
+The column Test views has the same letter for rows measured on the same images at the same resolution (`evaluation_id`). Only their PSNR and SSIM can be compared directly. Two jobs of one project usually share the letter. A different frame count or a new upload of the same video gives different test views, so the effect of the number of images has to be measured with fixed test views (`train_count` or `SPLITS_FILE` of `gpu/train_3dgs.py`), as in the experiment series.
+
 ## Rendering server
 
 ```bash
