@@ -458,7 +458,7 @@ POST /projects/{project_id}/process
 POST /processing-jobs/claim                                 [W]
 POST /processing-jobs/{job_id}/complete                     [W]
 POST /processing-jobs/{job_id}/fail                         [W]  optional JSON {"error": "reason"}
-POST /processing-jobs/{job_id}/retry
+POST /processing-jobs/{job_id}/retry            ?abandoned=true also for a processing job whose notebook has stopped
 POST /processing-jobs/{job_id}/result                       [W]
 POST /processing-jobs/{job_id}/result/parts                 [W]
 GET  /gpu/connection   POST {"link"}   DELETE     connection to the GPU notebook, see integration.md

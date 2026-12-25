@@ -99,7 +99,7 @@
     <p class="muted" id="gpu-steps">Training needs a GPU:
       <a href="https://colab.research.google.com/github/UladzislauHrynevich/bachelor-3d/blob/main/gpu/colab_worker.ipynb"
          target="_blank" rel="noopener">open the notebook in Colab</a>,
-      choose Runtime → Run all, and click the link it prints. The link leads back here.</p>
+      choose Runtime → Run all, and click the link it prints after a few minutes. The link leads back here.</p>
     <div class="row">
       <input id="gpu-link" type="text" placeholder="https://….trycloudflare.com#worker:…" autocomplete="off"
              aria-label="Link from the notebook">
@@ -208,6 +208,8 @@
           <code>python scripts/start.py</code> does it if Node.js is installed.</span>
       </div>
       <dl class="info" id="job-report" hidden></dl>
+      <div class="row" id="job-abandoned" hidden><button id="job-requeue" class="secondary">The notebook has stopped</button>
+        <span class="muted">Puts the job back into the queue. Do not press it while the notebook is working.</span></div>
       <div id="job-failure" hidden>
         <pre id="job-error" class="msg err"></pre>
         <div class="row"><button id="job-retry">Retry</button>
@@ -639,18 +641,20 @@ $("process-start").addEventListener("click", async () => {
   }
 });
 
-$("job-retry").addEventListener("click", async () => {
-  const btn = $("job-retry"), jobId = $("job-id").textContent, gen = generation;
+async function retryJob(btn, query = "") {
+  const jobId = $("job-id").textContent, gen = generation;
   btn.disabled = true;
   try {
-    await api("POST", `/processing-jobs/${encodeURIComponent(jobId)}/retry`);
-    if (gen === generation) pollJob(jobId, gen);
+    await api("POST", `/processing-jobs/${encodeURIComponent(jobId)}/retry${query}`);
+    if (gen === generation && !query) pollJob(jobId, gen);  // inak dopytovanie ešte beží / otherwise polling still runs
   } catch (e) {
     if (gen === generation) setMsg($("process-msg"), e.message, "err");
   } finally {
     btn.disabled = false;
   }
-});
+}
+$("job-retry").addEventListener("click", (e) => retryJob(e.target));
+$("job-requeue").addEventListener("click", (e) => retryJob(e.target, "?abandoned=true"));
 
 function fmtVideoTime(seconds) {
   const s = Math.round(seconds);
@@ -725,6 +729,7 @@ async function pollJob(jobId, gen) {
     $("job-started").textContent = fmtDate(job.started_at);
     $("job-finished").textContent = fmtDate(job.finished_at);
     $("job-result").hidden = job.status !== "completed";
+    $("job-abandoned").hidden = job.status !== "processing";
     $("job-failure").hidden = job.status !== "failed";
     $("job-error").textContent = job.error || "The worker did not send a reason, see its output.";
     $("job-result-link").href = `/processing-jobs/${encodeURIComponent(job.id)}/result`;
