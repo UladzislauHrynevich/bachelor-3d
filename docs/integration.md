@@ -46,6 +46,10 @@ http://localhost:5173/?scene=http://127.0.0.1:8000/processing-jobs/<job_id>/scen
 
 The scene is downloaded with `fetch` and then takes the same path as a file from the disk (PLY parsing, cropping, measurements).
 
+## Models on this computer
+
+`/ui/models.html` lists trained 3DGS scenes that are already on the disk, for example downloaded from Kaggle, and opens them in the viewer. It searches the home folder (up to 8 levels, without hidden folders) for `.ply` files and for `.ply` files inside `.zip` archives; ordinary point clouds are recognised by the header and left out. Other folders: `MODELS_DIRS=/data/models:/mnt/disk` in `.env` (instead of the home folder). Results of jobs are opened from `/ui/compare.html`.
+
 ## Failed jobs
 
 The worker sends the reason of a failure: the exception, or for a failed step (COLMAP, training) the exit code and the last 40 lines of its output. The backend keeps the last 4000 characters in `storage/projects/<project>/logs/<job>.error.txt` and returns them as `error` in `GET /processing-jobs/{job_id}`. The upload page shows them with a **Retry** button; a retry deletes the reason and the old result. A repeated job starts in an empty folder on the worker, so COLMAP and the training run again.
