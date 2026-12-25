@@ -37,6 +37,7 @@ def download_model(model_id: str, filename: str):
     if model is None:
         raise HTTPException(status_code=404, detail="Model not found")
     if model.member is None:
-        return FileResponse(model.path, media_type="application/octet-stream")
+        # model na tom istom mieste sa mohol prepísať / the model in the same place may have been overwritten
+        return FileResponse(model.path, media_type="application/octet-stream", headers={"Cache-Control": "no-cache"})
     return StreamingResponse(model_service.read_member(model), media_type="application/octet-stream",
-                             headers={"Content-Length": str(model.size_bytes)})
+                             headers={"Content-Length": str(model.size_bytes), "Cache-Control": "no-cache"})

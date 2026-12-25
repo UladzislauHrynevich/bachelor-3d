@@ -64,3 +64,10 @@ def test_only_listed_files_can_be_read(disk):
     assert client.get(f"/models/{model_id}/secret.txt").content == ply()
     model.unlink()
     assert client.get(f"/models/{model_id}/a.ply").status_code == 404
+
+
+def test_browser_checks_for_a_new_version_of_the_pages():
+    first = client.get("/ui/models.html")
+    assert first.headers["cache-control"] == "no-cache"
+    again = client.get("/ui/models.html", headers={"If-None-Match": first.headers["etag"]})
+    assert again.status_code == 304 and again.headers["cache-control"] == "no-cache"
