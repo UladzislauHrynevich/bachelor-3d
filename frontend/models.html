@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Models on this computer · bachelor-3d</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #fff; --text: #1d2330; --muted: #667085;
+    --border: #d9dde4; --accent: #2f6fde; --err: #b42318;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14171c; --panel: #1d2128; --text: #e6e8ec; --muted: #9aa3b2;
+      --border: #333a45; --accent: #5b8ff0; --err: #ff8a80;
+    }
+  }
+  body {
+    margin: 0; padding: 24px 16px 48px; background: var(--bg); color: var(--text);
+    font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  h1 { font-size: 20px; margin: 0 0 8px; }
+  p { max-width: 80ch; margin: 0 0 12px; color: var(--muted); }
+  a { color: var(--accent); }
+  .scroll { overflow-x: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { padding: 8px 10px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--border); }
+  tr:last-child td { border-bottom: 0; }
+  th.text, td.text { text-align: left; }
+  th button { all: unset; cursor: pointer; color: var(--muted); font-weight: 600; }
+  th button:focus-visible { outline: 2px solid var(--accent); }
+  th[aria-sort=ascending] button::after { content: " ↑"; }
+  th[aria-sort=descending] button::after { content: " ↓"; }
+  td.err { color: var(--err); }
+  td.text { white-space: normal; overflow-wrap: anywhere; }
+  td .place { color: var(--muted); font-size: 12px; }
+  a.open { font-weight: 600; }
+  input {
+    font: inherit; width: min(100%, 340px); margin: 0 0 12px; padding: 6px 8px; color: var(--text);
+    background: var(--panel); border: 1px solid var(--border); border-radius: 6px; box-sizing: border-box;
+  }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<h1>Models on this computer</h1>
+<p><a href="./">Back to the upload page</a></p>
+<p>Trained 3DGS scenes (.ply, also inside .zip files) found on the disk. Results of jobs from this page are under
+  <a href="compare.html">Compare reconstructions</a>.</p>
+<input id="filter" type="search" placeholder="Filter by name or folder" aria-label="Filter by name or folder" hidden>
+<p id="msg" role="status">Searching the disk…</p>
+<div class="scroll" id="scroll" hidden><table>
+  <thead><tr><th class="text">Model</th><th>Gaussians</th><th>Size, MB</th><th>Modified</th><th></th></tr></thead>
+  <tbody id="body"></tbody>
+</table></div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+let models = [];
+
+function row(m) {
+  const tr = document.createElement("tr");
+  const name = document.createElement("td"), place = document.createElement("div"), open = document.createElement("td");
+  name.className = "text";
+  place.className = "place";
+  place.textContent = m.location + (m.member ? ` → ${m.member}` : "");
+  name.append(m.name, place);
+  const link = document.createElement("a");
+  link.className = "open";
+  link.textContent = "Open";
+  link.target = "_blank";
+  link.rel = "noopener";
+  link.setAttribute("aria-label", `Open ${m.name} in the viewer`);
+  // dvakrát: raz pre adresu súboru, raz pre časť za # / twice: once for the file address, once for the part after #
+  link.href = "/viewer/#scene=" + encodeURIComponent(`/models/${m.id}/${encodeURIComponent(m.name)}`);
+  open.append(link);
+  tr.append(name, ...[m.gaussians.toLocaleString("en"), (m.size_bytes / 1e6).toFixed(1),
+    new Date(m.modified).toLocaleDateString()].map((text) => {
+    const td = document.createElement("td");
+    td.textContent = text;
+    return td;
+  }), open);
+  return tr;
+}
+
+function show() {
+  const words = $("filter").value.toLowerCase().split(/\s+/);
+  const shown = models.filter((m) => words.every((w) => `${m.location} ${m.member ?? ""}`.toLowerCase().includes(w)));
+  $("body").replaceChildren(...shown.map(row));
+  $("scroll").hidden = !shown.length;
+  $("msg").textContent = models.length ? `Models: ${shown.length} of ${models.length}` : $("msg").textContent;
+}
+
+async function load() {
+  try {
+    const response = await fetch("/models");
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    models = data.models;
+    if (!models.length) $("msg").textContent = `No trained 3DGS scene found in ${data.searched.join(", ")}.`;
+  } catch (e) {
+    $("msg").textContent = `The models could not be loaded: ${e.message}`;
+    return;
+  }
+  $("filter").hidden = !models.length;
+  show();
+}
+$("filter").addEventListener("input", show);
+load();
+</script>
+</body>
+</html>

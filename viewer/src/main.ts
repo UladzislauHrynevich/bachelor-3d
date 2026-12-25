@@ -558,7 +558,7 @@ async function loadUrl(url: string) {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`${res.status} ${res.statusText} — ${url}`);
   const path = new URL(url, location.href).pathname;
-  await loadBuffer(await res.arrayBuffer(), path.split("/").pop() || "scene.ply", path);
+  await loadBuffer(await res.arrayBuffer(), decodeURIComponent(path.split("/").pop() || "scene.ply"), path);
 }
 
 async function loadBuffer(buf: ArrayBuffer, name: string, key = name) {

@@ -461,6 +461,8 @@ POST /processing-jobs/{job_id}/fail                         [W]  optional JSON {
 POST /processing-jobs/{job_id}/retry            ?abandoned=true also for a processing job whose notebook has stopped
 POST /processing-jobs/{job_id}/result                       [W]
 POST /processing-jobs/{job_id}/result/parts                 [W]
+GET  /models                                    3DGS scenes on the disk of this computer
+GET  /models/{model_id}/{filename}              one of them
 GET  /gpu/connection   POST {"link"}   DELETE     connection to the GPU notebook, see integration.md
 GET  /processing-jobs/{job_id}              status; "error" with the reason of a failed job
 GET  /processing-jobs/{job_id}/result
