@@ -30,7 +30,7 @@ CORS: the origins from the variable `VIEWER_ORIGINS` are allowed (comma separate
 The upload page (`/ui/`) shows **Open in viewer** for a finished reconstruction. The backend serves the built viewer at `/viewer/`; build it once and again after each change of the viewer:
 
 ```bash
-cd viewer && npm install && npm run build
+cd viewer && npm ci && npm run build
 ```
 
 The scene opens at one of the filming cameras: `room_level.py` picks the camera that sees the most COLMAP points among those looking within 30° of the horizon and stores its pose as `start_pose` in `scene_transform.json`; `GET /processing-jobs/{job_id}/report` passes it on. Results without it (older jobs, `LEVEL_SCENE=0`) open with a view of the whole scene.
@@ -120,4 +120,4 @@ The ready notebook for Colab is `gpu/colab_worker.ipynb`. The worker sends the a
 
 Verified: the whole path with `WORKER_PIPELINE=test` and a token (backend on SQLite, worker over HTTP: 401 without a token, claim → input.zip → result → completed). The `3dgs` pipeline is checked by tests with both GPU steps replaced (`tests/test_worker_pipeline.py`); **it has not run on a real GPU yet.**
 
-The connection was checked on 24.12 on one machine without Cloudflare: real chisel, backend and worker, a 120 MB archive, the connection cut before sending and restored after 12 s, the file arrived unchanged. **Not verified through a real quick tunnel from Colab.**
+The connection was checked on 24.12 on one machine without Cloudflare: real chisel, backend and worker, a 120 MB archive, the connection cut before sending and restored after 12 s, the file arrived unchanged. On the same day the connection also ran through a real Cloudflare tunnel from a Colab CPU runtime, with a fake renderer. **Not verified:** a whole `3dgs` job through it.

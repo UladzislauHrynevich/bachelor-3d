@@ -9,6 +9,9 @@ SPARSE=$(python -c "import glob;print(sorted(glob.glob('/kaggle/input/**/colmap_
 IMAGES=$(dirname "$(python -c "import glob;print(glob.glob('/kaggle/input/**/P1180141.JPG',recursive=True)[0])")")
 echo "SPARSE=$SPARSE IMAGES=$IMAGES"
 pip install -q gsplat==1.5.3 pycolmap==4.2.1
+# SK: séria bežala bez resetu nepriehľadnosti (chyba v gsplat 1.5.3); train_3dgs.py ho dnes predvolene robí
+# EN: the series ran without the opacity reset (a bug in gsplat 1.5.3); today train_3dgs.py does it by default
+export OPACITY_RESET=0
 for K in ${KEYS:-100 75 50}; do
   N=$(python -c "import json;print(len(json.load(open('$W/splits_uniform.json'))['train']['$K']))")
   echo "=== split $K -> $N snimok ==="

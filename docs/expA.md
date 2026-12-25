@@ -1,7 +1,8 @@
 # Séria ExpA — počet trénovacích snímok
 
-Skripty prevzaté z Kaggle (notebooky `notebooka3a50c65a6` — tréning, `notebook866ccb0dca` — vyhodnotenie),
-obsah je bajtovo zhodný s verziou, ktorou boli vyrobené výsledky (december 2026).
+Skripty pochádzajú z Kaggle (notebooky `notebooka3a50c65a6` — tréning, `notebook866ccb0dca` — vyhodnotenie, december 2026).
+Odvtedy boli rozšírené. `OPACITY_RESET=0` zachová vtedajšie správanie: gsplat 1.5.3 reset nepriehľadnosti nevykonal,
+dnešný skript ho predvolene robí. Celý postup je v [experiments.md](experiments.md).
 
 - `gpu/train_3dgs.py` — tréning 3DGS (gsplat) nad rekonštrukciou COLMAP, výstup `metrics.json`, `point_cloud.ply`, `renders/*.png`.
 - `gpu/eval_expA.py` — LPIPS, metriky po pohľadoch, grafy (`fig_metrics_vs_n.png`, `fig_per_view_heatmap.png`, `fig_trajectory_psnr.png`, `fig_gallery.png`).
@@ -10,7 +11,7 @@ obsah je bajtovo zhodný s verziou, ktorou boli vyrobené výsledky (december 20
 
 ```bash
 # pre N in 112 100 75 50:
-python gpu/train_3dgs.py <sparse/0> <images> /kaggle/working/expA_n${N}_30k 30000 4 1 ${N}
+OPACITY_RESET=0 python gpu/train_3dgs.py <sparse/0> <images> /kaggle/working/expA_n${N}_30k 30000 4 1 ${N}
 python gpu/eval_expA.py /kaggle/input <sparse/0> /kaggle/working/expA_eval
 ```
 
