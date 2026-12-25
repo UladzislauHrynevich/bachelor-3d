@@ -33,6 +33,7 @@ from uuid import UUID
 
 from backend.database.database import SessionLocal
 from backend.database.models import ProjectImage
+from backend import project_manager
 from backend.project_manager import get_project_directory
 from backend.services import frame_selection
 
@@ -223,11 +224,10 @@ def probe_video(path: Path) -> dict:
     """
     command = [
         "ffprobe", "-v", "error",
-        "-count_packets",
         "-select_streams", "v:0",
         "-show_entries",
-        "stream=codec_type,width,height,r_frame_rate,avg_frame_rate,"
-        "nb_frames,nb_read_packets,duration:format=duration",
+        "stream=codec_type,width,height,r_frame_rate,avg_frame_rate,duration"
+        ":stream_side_data=rotation:packet=flags:format=duration",
         "-of", "json",
         str(path),
     ]
@@ -246,13 +246,13 @@ def probe_video(path: Path) -> dict:
         raise InvalidVideoError("File contains no video stream")
     stream = streams[0]
 
-    total_frames = 0
-    for key in ("nb_read_packets", "nb_frames"):
-        try:
-            total_frames = int(stream.get(key))
-            break
-        except (TypeError, ValueError):
-            continue
+    # SK: Video orezané v telefóne obsahuje aj snímky pred začiatkom strihu. Majú príznak D (discard) a ffmpeg ich
+    # nevypíše, preto sa nesmú počítať.
+    # EN: A video trimmed on a phone still holds the frames before the cut. They carry the flag D (discard) and ffmpeg
+    # does not output them, so they must not be counted.
+    total_frames = sum(
+        "D" not in packet.get("flags", "") for packet in info.get("packets", [])
+    )
     if total_frames <= 0:
         raise InvalidVideoError("Video stream contains no frames")
 
@@ -270,11 +270,20 @@ def probe_video(path: Path) -> dict:
     if fps is None and duration:
         fps = total_frames / duration
 
+    width, height = stream.get("width"), stream.get("height")
+    # SK: video natočené na výšku je uložené na šírku s otočením, snímky z neho ffmpeg otočí
+    # EN: a portrait video is stored as landscape with a rotation, ffmpeg turns the extracted frames
+    rotation = next(
+        (d["rotation"] for d in stream.get("side_data_list", []) if "rotation" in d), 0
+    )
+    if round(rotation) % 180 == 90:
+        width, height = height, width
+
     return {
         "duration_s": duration,
         "fps": fps,
-        "width": stream.get("width"),
-        "height": stream.get("height"),
+        "width": width,
+        "height": height,
         "total_frames": total_frames,
     }
 
@@ -492,3 +501,49 @@ def extract_frames(project_id, video_id, session_factory=None) -> dict:
 
     finally:
         shutil.rmtree(tmp_directory, ignore_errors=True)
+
+
+# ---------------------------------------------------------------- prerušená extrakcia / interrupted extraction
+
+def close_interrupted_videos(session_factory=None) -> list[str]:
+    """SK: Uzavrie videá, ktorých extrakciu prerušil koniec backendu; volá sa pri jeho štarte.
+
+    Extrakcia beží v procese backendu, takže po reštarte už nepokračuje. Video by zostalo v stave extracting navždy
+    a projekt by sa nedal spracovať (409). Snímky bez riadkov v databáze sa zmažú, lebo vstupný ZIP obsahuje celý
+    priečinok input. Ak sa riadky stihli uložiť, extrakcia bola hotová a chýbal len zápis stavu.
+
+    EN: Closes the videos whose extraction was cut off by the end of the backend; called when it starts.
+
+    The extraction runs in the backend process, so it does not go on after a restart. The video would stay in the state
+    extracting forever and the project could not be processed (409). Frames without database rows are deleted, because
+    the input ZIP holds the whole input folder. If the rows were stored, the extraction was finished and only the
+    status was not written.
+    """
+    closed = []
+    for path in sorted(project_manager.PROJECTS_DIR.glob("*/videos/*/video.json")):
+        metadata = json.loads(path.read_text(encoding="utf-8"))
+        if metadata.get("status") not in {"uploaded", "extracting"}:
+            continue
+        video_directory, project_directory = path.parent, path.parents[2]
+        prefix = frame_filename(video_directory.name, 0).removesuffix("000000.jpg")
+
+        with (session_factory or SessionLocal)() as db:
+            stored = db.query(ProjectImage).filter(
+                ProjectImage.project_id == UUID(project_directory.name),
+                ProjectImage.original_name.startswith(prefix, autoescape=True),
+            ).count()
+
+        if stored:
+            metadata.update(status="done", extracted_frame_count=stored, error=None)
+        else:
+            for frame in (project_directory / "input").glob(f"{prefix}*.jpg"):
+                frame.unlink()
+            (video_directory / "frames.json").unlink(missing_ok=True)
+            metadata.update(
+                status="failed", extracted_frame_count=0,
+                error="The backend stopped during the frame extraction. Upload the video again.",
+            )
+        shutil.rmtree(video_directory / "_frames_tmp", ignore_errors=True)
+        write_json_atomic(path, metadata)
+        closed.append(video_directory.name)
+    return closed
