@@ -46,6 +46,12 @@ http://localhost:5173/?scene=http://127.0.0.1:8000/processing-jobs/<job_id>/scen
 
 The scene is downloaded with `fetch` and then takes the same path as a file from the disk (PLY parsing, cropping, measurements).
 
+## Failed jobs
+
+The worker sends the reason of a failure: the exception, or for a failed step (COLMAP, training) the exit code and the last 40 lines of its output. The backend keeps the last 4000 characters in `storage/projects/<project>/logs/<job>.error.txt` and returns them as `error` in `GET /processing-jobs/{job_id}`. The upload page shows them with a **Retry** button; a retry deletes the reason and the old result. A repeated job starts in an empty folder on the worker, so COLMAP and the training run again.
+
+A worker that ends without a word (closed notebook, session limit) sends nothing: its job returns to the queue after `JOB_STALE_HOURS` (12 by default), when a worker asks for work.
+
 ## Comparing reconstructions
 
 `/ui/compare.html` shows all finished reconstructions in one table (`GET /reports`): images, quality, size, time, GPU memory and settings, with sorting and a CSV download. Jobs of the test worker are left out.

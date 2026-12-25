@@ -457,11 +457,11 @@ POST /projects/{project_id}/process
 
 POST /processing-jobs/claim                                 [W]
 POST /processing-jobs/{job_id}/complete                     [W]
-POST /processing-jobs/{job_id}/fail                         [W]
+POST /processing-jobs/{job_id}/fail                         [W]  optional JSON {"error": "reason"}
 POST /processing-jobs/{job_id}/retry
 POST /processing-jobs/{job_id}/result                       [W]
 POST /processing-jobs/{job_id}/result/parts                 [W]
-GET  /processing-jobs/{job_id}
+GET  /processing-jobs/{job_id}              status; "error" with the reason of a failed job
 GET  /processing-jobs/{job_id}/result
 GET  /processing-jobs/{job_id}/report       places not registered by COLMAP, quality, cost
 GET  /processing-jobs/{job_id}/scene.ply

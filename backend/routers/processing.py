@@ -5,6 +5,7 @@ from zipfile import BadZipFile, ZipFile
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from backend.database.database import get_db
@@ -19,6 +20,7 @@ from backend.services.processing_service import (
     claim_next_pending_job,
     complete_processing_job,
     fail_processing_job,
+    read_job_error,
     retry_processing_job,
     save_processing_result,
     save_processing_result_part,
@@ -116,13 +118,19 @@ def complete_job(
     }
 
 
+class JobFailure(BaseModel):
+    error: str | None = None
+
+
 @router.post("/processing-jobs/{job_id}/fail", dependencies=[Depends(require_worker_token)])
 def fail_job(
     job_id: UUID,
+    # nepovinné: starší worker telo neposiela / optional: an older worker sends no body
+    failure: JobFailure | None = None,
     db: Session = Depends(get_db)
 ):
     try:
-        job = fail_processing_job(db, job_id)
+        job = fail_processing_job(db, job_id, failure.error if failure else None)
     except ValueError as e:
         raise HTTPException(
             status_code=409,
@@ -246,6 +254,7 @@ def get_processing_job(
         "created_at": job.created_at,
         "started_at": job.started_at,
         "finished_at": job.finished_at,
+        "error": read_job_error(job),
     }
 
 

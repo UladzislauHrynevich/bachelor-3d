@@ -229,3 +229,24 @@ def test_process_refused_during_the_first_video_of_an_empty_project(engine, api,
     video_dir.mkdir(parents=True)
     (video_dir / "video.json").write_text(json.dumps({"status": "extracting"}))
     assert api.post(f"/projects/{project_id}/process").status_code == 409
+
+
+def test_failed_job_shows_the_reason_until_the_retry(engine, api):
+    project_id = new_project(engine)
+    with Session(engine) as db:
+        job_id = str(create_processing_job(db, project_id).id)
+        claim_next_pending_job(db)
+    url = f"/processing-jobs/{job_id}"
+
+    assert api.post(f"{url}/fail", json={"error": "x" * 5000 + "out of memory"}).status_code == 200
+    error = api.get(url).json()["error"]
+    assert len(error) == 4001 and error.endswith("out of memory")
+    assert api.post(f"{url}/fail", json={"error": "late"}).status_code == 409  # dôvod sa neprepíše / the reason stays
+    assert api.get(url).json()["error"] == error
+
+    assert api.post(f"{url}/retry").status_code == 200
+    assert api.get(url).json()["error"] is None
+    with Session(engine) as db:
+        claim_next_pending_job(db)
+    assert api.post(f"{url}/fail").status_code == 200  # starší worker bez dôvodu / an older worker without a reason
+    assert api.get(url).json()["error"] is None

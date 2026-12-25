@@ -121,3 +121,39 @@ def test_run_command_raises_on_failure(tmp_path):
     with pytest.raises(subprocess.CalledProcessError):
         pipeline.run_command([sys.executable, "-c", "print('boom'); raise SystemExit(3)"], tmp_path / "x.log")
     assert (tmp_path / "x.log").read_text() == "boom\n"
+
+
+def test_worker_reports_the_end_of_the_output_of_a_failed_step(tmp_path):
+    import subprocess
+    import sys
+
+    from backend.worker.worker import describe_error
+
+    script = tmp_path / "train_3dgs.py"
+    script.write_text("for i in range(100): print('step', i)\nraise SystemExit('CUDA out of memory')")
+    with pytest.raises(subprocess.CalledProcessError) as caught:
+        pipeline.run_command([sys.executable, str(script)], tmp_path / "x.log")
+    text = describe_error(caught.value)
+    assert text.startswith("train_3dgs.py ended with code 1") and "CUDA out of memory" in text and "step 5\n" not in text
+    assert describe_error(ValueError("No images")) == "ValueError: No images"
+
+
+def test_repeated_job_starts_in_a_clean_folder(tmp_path, monkeypatch):
+    import backend.worker.worker as worker
+
+    left_over = tmp_path / "job" / "colmap" / "database.db"
+    left_over.parent.mkdir(parents=True)
+    left_over.touch()
+    monkeypatch.setattr(worker, "WORKSPACE", tmp_path)
+    monkeypatch.setattr(worker, "claim_job", lambda: {"id": "job", "project_id": "p"})
+    reported = []
+    monkeypatch.setattr(worker, "update_job_status", lambda *args: reported.append(args))
+
+    def download(project_id, destination):
+        assert destination.parent.is_dir() and not left_over.exists()
+        raise ValueError("stop here")
+
+    monkeypatch.setattr(worker, "download_input", download)
+    with pytest.raises(ValueError):
+        worker.process_next_job()
+    assert reported == [("job", "fail", "ValueError: stop here")]

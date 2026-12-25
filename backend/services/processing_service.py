@@ -152,9 +152,25 @@ def complete_processing_job(
 
     return job
 
+MAX_ERROR_LENGTH = 4000
+
+
+def _error_path(job: ProcessingJob) -> Path:
+    return get_project_directory(job.project_id) / "logs" / f"{job.id}.error.txt"
+
+
+def read_job_error(job: ProcessingJob) -> str | None:
+    """Dôvod zlyhania od workera, ak ho poslal. / Reason of the failure from the worker, if it sent one."""
+    path = _error_path(job)
+    if job.status != "failed" or not path.is_file():
+        return None
+    return path.read_text(encoding="utf-8")
+
+
 def fail_processing_job(
         db: Session,
         job_id: UUID,
+        error: str | None = None,
 ) -> ProcessingJob | None:
     job = db.get(ProcessingJob, job_id)
 
@@ -164,6 +180,13 @@ def fail_processing_job(
         raise ValueError(
             "Only processing job can be marked as failed"
         )
+    if error:
+        # SK: príčina býva na konci výstupu, preto sa skracuje začiatok
+        # EN: the cause is usually at the end of the output, so the beginning is cut
+        path = _error_path(job)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(error if len(error) <= MAX_ERROR_LENGTH else "…" + error[-MAX_ERROR_LENGTH:], encoding="utf-8")
+
     job.status = "failed"
     job.finished_at = datetime.now(timezone.utc)
 
@@ -194,6 +217,7 @@ def retry_processing_job(
     # SK: výsledok neúspešného pokusu by zablokoval upload nového ("Result already uploaded")
     # EN: the result of a failed attempt would block the upload of a new one ("Result already uploaded")
     shutil.rmtree(_result_directory(job), ignore_errors=True)
+    _error_path(job).unlink(missing_ok=True)
 
     job.status = "pending"
     job.started_at = None

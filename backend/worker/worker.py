@@ -1,6 +1,8 @@
 from pathlib import Path
 import json
 import os
+import shutil
+import subprocess
 import time
 import zipfile
 
@@ -128,7 +130,10 @@ def process_next_job():
     input_directory = job_directory / "input"
 
     try:
-        job_directory.mkdir(parents=True, exist_ok=True)
+        # SK: opakovaná úloha na tom istom stroji začne načisto; colmap_reference.py odmietne priečinok s databázou
+        # EN: a job repeated on the same machine starts clean; colmap_reference.py refuses a folder with a database
+        shutil.rmtree(job_directory, ignore_errors=True)
+        job_directory.mkdir(parents=True)
 
         print(f"Claimed job: {job_id}")
         print(f"Project: {project_id}")
@@ -154,11 +159,11 @@ def process_next_job():
         update_job_status(job_id, "complete")
         print(f"Job {job_id} completed successfully")
 
-    except Exception:
+    except Exception as error:
         print(f"Job {job_id} failed")
 
         try:
-            update_job_status(job_id, "fail")
+            update_job_status(job_id, "fail", describe_error(error))
         except Exception as status_error:
             print(f"Could not report failure: {status_error}")
 
@@ -202,7 +207,18 @@ def create_test_result(input_directory: Path, job_directory: Path) -> Path:
     return archive_path
 
 
-def update_job_status(job_id: str, status: str):
+def describe_error(error: Exception) -> str:
+    """SK: Dôvod zlyhania pre používateľa; pri zlyhanom kroku (COLMAP, tréning) aj koniec jeho výstupu.
+
+    EN: Reason of the failure for the user; for a failed step (COLMAP, training) also the end of its output.
+    """
+    if isinstance(error, subprocess.CalledProcessError):
+        script = Path(error.cmd[1]).name
+        return f"{script} ended with code {error.returncode}\n\n{error.output or ''}".strip()
+    return f"{type(error).__name__}: {error}"
+
+
+def update_job_status(job_id: str, status: str, error: str | None = None):
     if status not in {"complete", "fail"}:
         raise ValueError(f"Unsupported status action: {status}")
 
@@ -211,16 +227,17 @@ def update_job_status(job_id: str, status: str):
             f"{BACKEND_URL}/processing-jobs/{job_id}/{status}",
             headers=HEADERS,
             timeout=30.0,
+            **({"json": {"error": error}} if error else {}),
         )
         response.raise_for_status()
         return response.json()
 
     try:
         return with_retry(send, status)
-    except httpx.HTTPStatusError as error:
+    except httpx.HTTPStatusError as http_error:
         # SK: odpoveď na prvý pokus sa mohla stratiť: ak je stav už zapísaný, 409 nie je chyba
         # EN: the response to the first attempt may have been lost: if the state is already stored, 409 is not an error
-        if error.response.status_code != 409:
+        if http_error.response.status_code != 409:
             raise
         current = httpx.get(f"{BACKEND_URL}/processing-jobs/{job_id}", headers=HEADERS, timeout=30.0)
         current.raise_for_status()
