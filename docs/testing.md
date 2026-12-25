@@ -12,7 +12,7 @@ The system `python` has no pytest, so the tests run only from `.venv`. The video
 
 `pytest.ini` limits collection to the `tests/` folder (otherwise pytest tries to import `gpu/smoke_test.py`, which needs torch).
 
-Last run: **177 passed, 2 skipped** (2026-12-25, after merging frame selection, report and quality tools; skipped: no torch and no chisel on that machine). Before: **104 passed** (2026-12-24, new `test_room.py`: scripts of the room, series V–Y). Before: **98 passed** (2026-12-24, with `test_result_parts.py`: upload of the archive in parts, `test_splits_expf.py`: image sets of series F, `test_bench_render.py`: rendering benchmark). Before: **89 passed** (2026-12-22; new: `test_image_storage.py`: file name with the original photo name, the `frames.json` test in `test_video_upload.py`). Before: **86 passed** (2026-12-16; new: `test_review_fixes.py`: fixes from the review, `test_eval_seeds.py`, `test_worker_pipeline.py`, plus tests of `scene.ply`/CORS and of downloading the scene). Before: **64 passed** (2026-12-15, clean venv from `requirements.txt`, without `.env`; Python 3.13, fastapi 0.168.1, sqlalchemy 2.0.59). Before: **64 passed** (2026-12-04, after adding `test_render_server.py`). Before: **52 passed** (2026-11-25, after `test_splits.py`). Before: **47 passed** (2026-11-25, Python 3.14, fastapi 0.141.1, sqlalchemy 2.0.54, pytest 9.1.1, Arch Linux).
+Last run: **183 passed, 2 skipped** (2026-12-25; new: trimmed and portrait videos, extraction interrupted by a restart, images added after a job, start during the first extraction). Before: **177 passed, 2 skipped** (2026-12-25, after merging frame selection, report and quality tools; skipped: no torch and no chisel on that machine). Before: **104 passed** (2026-12-24, new `test_room.py`: scripts of the room, series V–Y). Before: **98 passed** (2026-12-24, with `test_result_parts.py`: upload of the archive in parts, `test_splits_expf.py`: image sets of series F, `test_bench_render.py`: rendering benchmark). Before: **89 passed** (2026-12-22; new: `test_image_storage.py`: file name with the original photo name, the `frames.json` test in `test_video_upload.py`). Before: **86 passed** (2026-12-16; new: `test_review_fixes.py`: fixes from the review, `test_eval_seeds.py`, `test_worker_pipeline.py`, plus tests of `scene.ply`/CORS and of downloading the scene). Before: **64 passed** (2026-12-15, clean venv from `requirements.txt`, without `.env`; Python 3.13, fastapi 0.168.1, sqlalchemy 2.0.59). Before: **64 passed** (2026-12-04, after adding `test_render_server.py`). Before: **52 passed** (2026-11-25, after `test_splits.py`). Before: **47 passed** (2026-11-25, Python 3.14, fastapi 0.141.1, sqlalchemy 2.0.54, pytest 9.1.1, Arch Linux).
 
 ## How the test environment is built
 
@@ -54,6 +54,8 @@ Calls the functions of `backend/services/processing_service.py` directly.
   - unknown project → 404;
   - rollback (`test_ffmpeg_failure_rolls_back`, despite its name, breaks the **database** after the extraction): status `failed`, the error text is stored, `input/` is empty, there are no `ProjectImage` records;
   - the frames are in the ZIP of `GET /projects/{id}/input`.
+- Phone videos: a video trimmed without re-encoding (hidden frames before the cut are not counted), a portrait video (the reported size matches the frames).
+- Restart of the backend during the extraction: the video ends as `failed` and its loose frames are deleted, or as `done` if the database rows were already stored.
 - `GET /projects/{id}/videos/{vid}` and `/frames`: status and list of frames, 404 for an unknown video or project.
 - `GET .../frames/{filename}`: the file is returned; **protection against leaving the folder** (path traversal): `../`, URL encoding `%2E%2E`, `\`, an absolute path, names that are not in the list of frames → refused.
 - `GET /ui/`: the page is returned (HTML, with the button that starts processing). The logic of the page is not tested.
@@ -89,7 +91,7 @@ Needs `numpy` and `opencv-python-headless`; without numpy the whole file is skip
 - A chosen frame is at most a quarter of a step from the uniform position; noise on a white wall does not count as a duplicate.
 
 ### `tests/test_report.py`: reconstruction report (`GET /processing-jobs/{id}/report`)
-- Unregistered frames are grouped into video segments with times; the test worker's archive does not break the report.
+- Unregistered frames are grouped into video segments with times; the test worker's archive does not break the report; images added after the job started are not reported as missing.
 
 ### `tests/test_geometry.py`, `tests/test_train_options.py`, `tests/test_colmap_options.py`: the `gpu/` scripts
 - Fog, holes and correct depth are told apart on simple depth maps.

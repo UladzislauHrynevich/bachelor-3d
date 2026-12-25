@@ -1,4 +1,5 @@
 import shutil
+from pathlib import Path
 from uuid import UUID, uuid4
 from zipfile import BadZipFile, ZipFile
 
@@ -38,12 +39,6 @@ def process_project(
             detail=f"Project {project_id} not found"
         )
 
-    if len(project.images) == 0:
-        raise HTTPException(
-            status_code=400,
-            detail="Project has no images"
-        )
-
     # SK: snímky z videa pribúdajú v pozadí; úloha spustená počas extrakcie by dostala neúplný vstup
     # EN: video frames are added in the background; a job started during the extraction would get an incomplete input
     busy = video_service.videos_in_progress(project_id)
@@ -51,6 +46,12 @@ def process_project(
         raise HTTPException(
             status_code=409,
             detail=f"Frame extraction still running for video(s): {', '.join(busy)}"
+        )
+
+    if len(project.images) == 0:
+        raise HTTPException(
+            status_code=400,
+            detail="Project has no images"
         )
 
     job = create_processing_job(
@@ -309,8 +310,13 @@ def get_processing_report(
     if not archive_path.is_file():
         raise HTTPException(status_code=404, detail="Result archive not found")
 
+    added_later = {
+        Path(image.storage_path).name for image in job.project.images
+        if job.started_at and image.created_at > job.started_at
+    }
+
     try:
-        return build_report(project_directory, archive_path)
+        return build_report(project_directory, archive_path, added_later)
     except BadZipFile:
         raise HTTPException(status_code=422, detail="Result archive is not a valid ZIP")
 

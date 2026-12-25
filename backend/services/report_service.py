@@ -46,7 +46,11 @@ def find_gaps(names: list[str], missing: set[str],
     return gaps
 
 
-def build_report(project_directory: Path, archive_path: Path) -> dict:
+def build_report(project_directory: Path, archive_path: Path,
+                 added_later: set[str] = frozenset()) -> dict:
+    """SK: added_later sú snímky pridané do projektu až po prevzatí úlohy; rekonštrukcia ich nikdy nedostala.
+
+    EN: added_later are images added to the project after the job was claimed; the reconstruction never got them."""
     with ZipFile(archive_path) as archive:
         colmap = read_json(archive, "colmap_run.json")
         metrics = read_json(archive, "metrics.json")
@@ -54,7 +58,7 @@ def build_report(project_directory: Path, archive_path: Path) -> dict:
 
     input_directory = project_directory / "input"
     names = [p.name for p in input_directory.glob("*")
-             if p.suffix.lower() in IMAGE_SUFFIXES]
+             if p.suffix.lower() in IMAGE_SUFFIXES and p.name not in added_later]
     # SK: tréning používa len najväčší model; snímky menších modelov sú pre COLMAP registrované, ale v scéne chýbajú
     # EN: training uses the largest model only; images of the smaller models are registered for COLMAP but missing in
     # the scene

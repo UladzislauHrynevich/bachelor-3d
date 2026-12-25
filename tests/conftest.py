@@ -15,3 +15,14 @@ PostgreSQL and the psycopg2 driver. If DATABASE_URL is set, it does not change.
 import os
 
 os.environ.setdefault("DATABASE_URL", "sqlite://")
+
+import pytest  # noqa: E402
+
+from backend import project_manager  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def separate_storage(tmp_path_factory, monkeypatch):
+    # SK: štart aplikácie uzatvára prerušené videá; testy nesmú siahnuť na skutočný priečinok storage/
+    # EN: the start of the application closes interrupted videos; the tests must not touch the real storage/ folder
+    monkeypatch.setattr(project_manager, "PROJECTS_DIR", tmp_path_factory.mktemp("projects"))
