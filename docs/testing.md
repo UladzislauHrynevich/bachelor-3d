@@ -6,6 +6,14 @@
 .venv/bin/python -m pytest -q
 ```
 
+In a fresh environment from `requirements.txt` five tests or whole test files are skipped. All but the training test run after
+
+```bash
+.venv/bin/pip install pycolmap==4.2.1 scipy opencv-python-headless
+```
+
+and with the program `chisel` in `PATH` (what GitHub does). `tests/test_train_options.py` also needs torch and gsplat.
+
 The system `python` has no pytest, so the tests run only from `.venv`. The video tests need `ffmpeg` and `ffprobe` in `PATH`; otherwise they are skipped (`skipif`).
 
 `tests/conftest.py` sets `DATABASE_URL=sqlite://` if the variable is not set: the tests replace the database with SQLite in memory, so they do not need `.env`, PostgreSQL or `psycopg2`. Dependencies: `requirements.txt`.
@@ -22,7 +30,7 @@ The system `python` has no pytest, so the tests run only from `.venv`. The video
 
 Not covered there: the training (no GPU), `test_train_options.py` (needs torch and gsplat), systemd and the real Cloudflare tunnel.
 
-Last run: **214 passed, 3 skipped** (2026-12-25; new: page at the server address). Before: **213 passed, 3 skipped** (2026-12-25; new: models on this computer, pages after an update). Before: **209 passed, 3 skipped** (2026-12-25; new: job of a stopped notebook, update after a rewritten history, syntax of the notebooks). Before: **201 passed, 3 skipped** (2026-12-25; new: GPU connection from the page, `scripts/start.py`). Before: **191 passed, 2 skipped** (2026-12-25; new: reason of a failed job, retry on the same machine). Before: **188 passed, 2 skipped** (2026-12-25; new: comparison of reconstructions). Before: **186 passed, 2 skipped** (2026-12-25; new: first view of the viewer). Before: **183 passed, 2 skipped** (2026-12-25; new: trimmed and portrait videos, extraction interrupted by a restart, images added after a job, start during the first extraction). Before: **177 passed, 2 skipped** (2026-12-25, after merging frame selection, report and quality tools; skipped: no torch and no chisel on that machine). Before: **104 passed** (2026-12-24, new `test_room.py`: scripts of the room, series V–Y). Before: **98 passed** (2026-12-24, with `test_result_parts.py`: upload of the archive in parts, `test_splits_expf.py`: image sets of series F, `test_bench_render.py`: rendering benchmark). Before: **89 passed** (2026-12-22; new: `test_image_storage.py`: file name with the original photo name, the `frames.json` test in `test_video_upload.py`). Before: **86 passed** (2026-12-16; new: `test_review_fixes.py`: fixes from the review, `test_eval_seeds.py`, `test_worker_pipeline.py`, plus tests of `scene.ply`/CORS and of downloading the scene). Before: **64 passed** (2026-12-15, clean venv from `requirements.txt`, without `.env`; Python 3.13, fastapi 0.168.1, sqlalchemy 2.0.59). Before: **64 passed** (2026-12-04, after adding `test_render_server.py`). Before: **52 passed** (2026-11-25, after `test_splits.py`). Before: **47 passed** (2026-11-25, Python 3.14, fastapi 0.141.1, sqlalchemy 2.0.54, pytest 9.1.1, Arch Linux).
+Last run: **220 passed, 3 skipped** (2026-12-25; new: page at the server address, depth under a marker). Before: **213 passed, 3 skipped** (2026-12-25; new: models on this computer, pages after an update). Before: **209 passed, 3 skipped** (2026-12-25; new: job of a stopped notebook, update after a rewritten history, syntax of the notebooks). Before: **201 passed, 3 skipped** (2026-12-25; new: GPU connection from the page, `scripts/start.py`). Before: **191 passed, 2 skipped** (2026-12-25; new: reason of a failed job, retry on the same machine). Before: **188 passed, 2 skipped** (2026-12-25; new: comparison of reconstructions). Before: **186 passed, 2 skipped** (2026-12-25; new: first view of the viewer). Before: **183 passed, 2 skipped** (2026-12-25; new: trimmed and portrait videos, extraction interrupted by a restart, images added after a job, start during the first extraction). Before: **177 passed, 2 skipped** (2026-12-25, after merging frame selection, report and quality tools; skipped: no torch and no chisel on that machine). Before: **104 passed** (2026-12-24, new `test_room.py`: scripts of the room, series V–Y). Before: **98 passed** (2026-12-24, with `test_result_parts.py`: upload of the archive in parts, `test_splits_expf.py`: image sets of series F, `test_bench_render.py`: rendering benchmark). Before: **89 passed** (2026-12-22; new: `test_image_storage.py`: file name with the original photo name, the `frames.json` test in `test_video_upload.py`). Before: **86 passed** (2026-12-16; new: `test_review_fixes.py`: fixes from the review, `test_eval_seeds.py`, `test_worker_pipeline.py`, plus tests of `scene.ply`/CORS and of downloading the scene). Before: **64 passed** (2026-12-15, clean venv from `requirements.txt`, without `.env`; Python 3.13, fastapi 0.168.1, sqlalchemy 2.0.59). Before: **64 passed** (2026-12-04, after adding `test_render_server.py`). Before: **52 passed** (2026-11-25, after `test_splits.py`). Before: **47 passed** (2026-11-25, Python 3.14, fastapi 0.141.1, sqlalchemy 2.0.54, pytest 9.1.1, Arch Linux).
 
 ## How the test environment is built
 
@@ -109,17 +117,25 @@ Needs `numpy` and `opencv-python-headless`; without numpy the whole file is skip
 - The whole `train_3dgs.py` on a CPU with the real gsplat strategies and a simplified renderer: MCMC, absgrad, reset, validation views. Needs torch, gsplat and pycolmap, otherwise skipped. This does not check quality.
 - The whole `colmap_reference.py` on a synthetic scene (needs pycolmap and OpenCV).
 
+### `tests/test_gpu_connection.py`, `tests/test_tunnel.py`: connection to the GPU notebook
+The link from the notebook, start and end of the connection from the page, only allowed addresses; restart of a dead tunnel. With `chisel` installed also a real connection on one machine.
+
+### `tests/test_start.py`: launcher `scripts/start.py`
+Update of a clean `main` only, own changes stay, start without a network, autostart files. Preparing the database is not tested.
+
+### `tests/test_models.py`, `tests/test_notebooks.py`
+- Trained scenes on the disk and inside `.zip` are found and served, ordinary point clouds are left out.
+- The code cells of the notebooks have valid syntax.
+
 ## What the tests do NOT cover (known gaps)
 
 | Part | Why it matters |
 |---|---|
-| `POST /projects`, `POST /projects/{id}/images` | the main way of uploading images |
-| HTTP endpoints `process`, `claim`, `complete`, `fail`, `retry`, `POST result` | the logic is covered at the service level, the routes and response codes are not |
 | `backend/worker/worker.py` except `upload_result` (claim, download, extract, main loop) | the worker was checked only by a manual end-to-end run |
 | `backend/worker/pipeline.py` (`run_colmap`) | COLMAP is not installed locally; checked by a manual run outside this machine |
 | `backend/project_manager.py`, `scripts/upload_dataset.py` | — |
-| Alembic migrations, work with a real PostgreSQL | the tests use SQLite and `create_all` |
+| Alembic migrations, work with a real PostgreSQL | the tests use SQLite and `create_all`; on GitHub the migrations run on PostgreSQL separately |
 | `frontend/index.html` (JS) | only a check that the page is returned |
 | `gpu/render_server.py`: `load_gaussians`, `Renderer.render`, tunnel | need CUDA, torch and gsplat; checked only by a run on Kaggle |
 | `gpu/room_poses.py`: features and matching with masks, training in `gpu/run_room.py` | need images and a GPU; the mapping was checked by hand on synthetic pycolmap data |
-| `viewer/` (TypeScript) | own tests: `cd viewer && npm test` (`ply.ts`, `metrics.ts`, `remote.ts`, `route.ts`, `tilt.ts`) |
+| `viewer/` (TypeScript) | own tests: `cd viewer && npm test` for the modules without a browser; `main.ts` is checked by hand |

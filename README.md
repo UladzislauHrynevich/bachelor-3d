@@ -35,7 +35,7 @@ python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env        # v DATABASE_URL nahradiť PASSWORD zvoleným heslom
 alembic upgrade head
-(cd viewer && npm install && npm run build)
+(cd viewer && npm ci && npm run build)
 uvicorn backend.main:app --reload
 ```
 
@@ -45,8 +45,10 @@ uvicorn backend.main:app --reload
 
 ```bash
 pytest                      # nepotrebuje PostgreSQL ani .env (pozri tests/conftest.py)
-cd viewer && npm install && npm test
+(cd viewer && npm ci && npm test)
 ```
+
+Testy, ktoré potrebujú pycolmap, OpenCV, PyTorch alebo chisel, sa bez nich preskočia. Ako spustiť aj tie: [`docs/testing.md`](docs/testing.md).
 
 ## GPU (Colab / Kaggle)
 
@@ -55,4 +57,18 @@ pip install -r requirements-gpu.txt   # PyTorch s CUDA je na platforme už nain�
 python gpu/smoke_test.py              # rasterizácia + backward na CUDA
 ```
 
-Podrobnosti: [`docs/`](docs/), formát experimentov: [`experiments/README.md`](experiments/README.md).
+## Zopakovanie experimentov
+
+[`docs/experiments.md`](docs/experiments.md): dataset, pózy kamier, trénovacie podmnožiny, príkazy pre každú sériu a vyhodnotenie. Čo ide overiť bez GPU: podmnožiny snímok a PSNR každého testovacieho pohľadu v [`docs/data/psnr_per_view.csv`](docs/data/psnr_per_view.csv).
+
+## Dokumentácia
+
+| Súbor | Obsah |
+|---|---|
+| [`docs/architecture.md`](docs/architecture.md) | časti systému, dáta, API, prehľad sérií |
+| [`docs/integration.md`](docs/integration.md) | worker, pripojenie GPU notebooku, porovnanie rekonštrukcií |
+| [`docs/viewer.md`](docs/viewer.md) | prehliadač: ovládanie, merania, vykresľovanie na serveri, spoločná prehliadka |
+| [`docs/experiments.md`](docs/experiments.md) | zopakovanie experimentov |
+| [`docs/testing.md`](docs/testing.md) | čo testy kontrolujú a čo nie |
+
+Prehliadač bez inštalácie (iba program, bez scén): https://uladzislauhrynevich.github.io/bachelor-3d/
