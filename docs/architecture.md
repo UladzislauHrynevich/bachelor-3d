@@ -465,6 +465,7 @@ GET  /processing-jobs/{job_id}
 GET  /processing-jobs/{job_id}/result
 GET  /processing-jobs/{job_id}/report       places not registered by COLMAP, quality, cost
 GET  /processing-jobs/{job_id}/scene.ply
+GET  /reports                               reports of all finished reconstructions
 ```
 
 `[W]` — called by the GPU worker. If the environment variable
