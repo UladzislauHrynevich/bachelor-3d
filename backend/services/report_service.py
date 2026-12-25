@@ -10,6 +10,7 @@ are missing or blurred in the scene and are worth filming again) and gives the
 numbers needed to compare reconstructions.
 """
 
+import hashlib
 import json
 from pathlib import Path
 from zipfile import ZipFile
@@ -46,6 +47,28 @@ def find_gaps(names: list[str], missing: set[str],
     return gaps
 
 
+def source_names(project_directory: Path) -> list[str]:
+    """Pôvodné názvy videí projektu. / Original names of the project's videos."""
+    return sorted(
+        json.loads(path.read_text(encoding="utf-8")).get("original_filename") or path.parent.name
+        for path in project_directory.glob("videos/*/video.json")
+    )
+
+
+def evaluation_id(metrics: dict) -> str | None:
+    """SK: Rovnaký kód majú rekonštrukcie merané na tých istých snímkach v tom istom rozlíšení. Len ich PSNR a SSIM sa
+    dajú priamo porovnať.
+
+    EN: Reconstructions measured on the same images at the same resolution have the same code. Only their PSNR and
+    SSIM can be compared directly.
+    """
+    views = metrics.get("eval_images") or metrics.get("test_images")
+    if not views:
+        return None
+    key = json.dumps([sorted(views), metrics.get("resolution")])
+    return hashlib.sha256(key.encode()).hexdigest()[:12]
+
+
 def build_report(project_directory: Path, archive_path: Path,
                  added_later: set[str] = frozenset()) -> dict:
     """SK: added_later sú snímky pridané do projektu až po prevzatí úlohy; rekonštrukcia ich nikdy nedostala.
@@ -55,6 +78,7 @@ def build_report(project_directory: Path, archive_path: Path,
         colmap = read_json(archive, "colmap_run.json")
         metrics = read_json(archive, "metrics.json")
         transform = read_json(archive, "scene_transform.json")
+        scene_bytes = next((i.file_size for i in archive.infolist() if i.filename == "point_cloud.ply"), None)
 
     input_directory = project_directory / "input"
     names = [p.name for p in input_directory.glob("*")
@@ -75,14 +99,18 @@ def build_report(project_directory: Path, archive_path: Path,
         "reprojection_error_px": best.get("mean_reprojection_error_px"),
         "train_images": metrics.get("num_train"),
         "test_images": metrics.get("num_test"),
+        "evaluation_id": evaluation_id(metrics),
         "resolution": metrics.get("resolution"),
+        "steps": metrics.get("steps"),
         "psnr": metrics.get("psnr_test"),
         "ssim": metrics.get("ssim_test"),
         "fog_share": metrics.get("fog_share"),
         "gaussians": metrics.get("final_gaussians"),
+        "scene_bytes": scene_bytes,
         "colmap_time_s": (colmap.get("time_s") or {}).get("total"),
         "train_time_s": metrics.get("time_train_s"),
         "peak_vram_mb": metrics.get("peak_vram_mb"),
+        "densify": metrics.get("densify"),
         "strategy": metrics.get("strategy"),
         "levelled": transform.get("levelled", False),
         "start_pose": transform.get("start_pose"),

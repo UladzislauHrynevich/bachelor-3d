@@ -75,3 +75,33 @@ def test_report_ignores_images_added_after_the_job_started(api):  # noqa: F811
                                 size_bytes=0, created_at=job.created_at + timedelta(minutes=minutes)))
         db.commit()
     assert client.get(f"/processing-jobs/{job_id}/report").json()["gaps"] == []
+
+
+def test_reports_of_all_reconstructions(api):  # noqa: F811
+    client, engine, root = api
+    metrics = {"psnr_test": 25.5, "test_images": ["f00.jpg", "f08.jpg"], "resolution": [960, 540], "num_test": 2}
+    results = {
+        "same": metrics, "views": {**metrics, "psnr_test": 27}, "size": {**metrics, "resolution": [480, 270]},
+    }
+    jobs = {name: finished_job(engine, root, {"colmap_run.json": COLMAP, "metrics.json": m, "point_cloud.ply": "x" * 98})
+            for name, m in results.items()}
+    finished_job(engine, root, {"metadata.json": {}})  # testovací worker / the test worker
+    damaged = finished_job(engine, root, {})
+    next(root.glob(f"*/result/{damaged}/result.zip")).write_text("not a zip")
+    video = next(root.glob(f"*/result/{jobs['same']}")).parents[1] / "videos" / "v" / "video.json"
+    video.write_text(json.dumps({"original_filename": "izba.mp4"}))
+
+    rows = client.get("/reports").json()
+
+    assert [r["job_id"] for r in rows] == [damaged, jobs["size"], jobs["views"], jobs["same"]]  # najnovšie prvé / newest first
+    assert rows[0]["error"] == "Result archive is not a valid ZIP"
+    size, views, same = rows[1:]
+    assert (same["psnr"], same["scene_bytes"], same["videos"], views["videos"]) == (25.5, 100, ["izba.mp4"], [])
+    # PSNR sa dá porovnať len pri rovnakých snímkach a rozlíšení / PSNR is comparable only for the same images and resolution
+    assert same["evaluation_id"] == views["evaluation_id"] != size["evaluation_id"]
+
+
+def test_reports_without_a_finished_job(api):  # noqa: F811
+    client, engine, _ = api
+    create_job(engine)
+    assert client.get("/reports").json() == []

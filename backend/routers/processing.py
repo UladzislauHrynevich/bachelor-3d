@@ -13,7 +13,7 @@ from backend.database.models import ProcessingJob
 from backend.project_manager import get_project_directory
 from backend.services.project_service import get_project
 from backend.services import video_service
-from backend.services.report_service import build_report
+from backend.services.report_service import build_report, source_names
 from backend.services.processing_service import (
     create_processing_job,
     claim_next_pending_job,
@@ -304,6 +304,10 @@ def get_processing_report(
     if job.status != "completed":
         raise HTTPException(status_code=409, detail="Processing job is not completed")
 
+    return _job_report(job)
+
+
+def _job_report(job: ProcessingJob) -> dict:
     project_directory = get_project_directory(job.project_id)
     archive_path = project_directory / "result" / str(job.id) / "result.zip"
 
@@ -319,6 +323,40 @@ def get_processing_report(
         return build_report(project_directory, archive_path, added_later)
     except BadZipFile:
         raise HTTPException(status_code=422, detail="Result archive is not a valid ZIP")
+
+
+@router.get("/reports")
+def list_reports(db: Session = Depends(get_db)):
+    """SK: Správy všetkých dokončených rekonštrukcií na porovnanie, najnovšie prvé. Úlohy testovacieho workera chýbajú,
+    lebo nemajú čo merať. Pri poškodenom alebo chýbajúcom archíve je v riadku len dôvod (error).
+
+    EN: Reports of all finished reconstructions for comparison, newest first. Jobs of the test worker are left out,
+    because they have nothing to measure. With a damaged or missing archive the row only has the reason (error).
+    """
+    jobs = (
+        db.query(ProcessingJob)
+        .filter(ProcessingJob.status == "completed")
+        .order_by(ProcessingJob.finished_at.desc())
+        .all()
+    )
+    rows = []
+    for job in jobs:
+        row = {
+            "job_id": str(job.id),
+            "project_id": str(job.project_id),
+            "finished_at": job.finished_at,
+            "videos": source_names(get_project_directory(job.project_id)),
+        }
+        try:
+            report = _job_report(job)
+        except HTTPException as error:
+            rows.append({**row, "error": error.detail})
+            continue
+        if report["registered_images"] is None:
+            continue
+        del report["gaps"]
+        rows.append({**row, **report})
+    return rows
 
 
 SCENE_NAME = "point_cloud.ply"
