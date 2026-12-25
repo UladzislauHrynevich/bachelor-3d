@@ -58,6 +58,7 @@
   .tab[aria-selected=true] { color: var(--text); border-bottom-color: var(--accent); }
   .msg { margin-top: 10px; padding: 8px 10px; border-radius: 6px; white-space: pre-wrap; }
   .msg:empty { display: none; }
+  pre.msg { max-height: 320px; overflow: auto; font-size: 12px; overflow-wrap: anywhere; }
   .msg.ok { background: var(--ok-bg); color: var(--ok); }
   .msg.err { background: var(--err-bg); color: var(--err); }
   .msg.info { background: var(--warn-bg); color: var(--warn); }
@@ -191,6 +192,11 @@
           <code>cd viewer &amp;&amp; npm install &amp;&amp; npm run build</code>, then reload the page.</span>
       </div>
       <dl class="info" id="job-report" hidden></dl>
+      <div id="job-failure" hidden>
+        <pre id="job-error" class="msg err"></pre>
+        <div class="row"><button id="job-retry">Retry</button>
+          <span class="muted">Runs the same job again with all images of the project.</span></div>
+      </div>
     </div>
     <div id="process-msg" class="msg"></div>
   </section>
@@ -308,6 +314,7 @@ function setProject(id) {
   $("frames-grid").replaceChildren();
   $("job-info").hidden = true;
   $("job-report").hidden = true;
+  $("job-failure").hidden = true;
   $("job-viewer-link").hidden = true;
   $("job-viewer-hint").hidden = true;
 
@@ -616,6 +623,19 @@ $("process-start").addEventListener("click", async () => {
   }
 });
 
+$("job-retry").addEventListener("click", async () => {
+  const btn = $("job-retry"), jobId = $("job-id").textContent, gen = generation;
+  btn.disabled = true;
+  try {
+    await api("POST", `/processing-jobs/${encodeURIComponent(jobId)}/retry`);
+    if (gen === generation) pollJob(jobId, gen);
+  } catch (e) {
+    if (gen === generation) setMsg($("process-msg"), e.message, "err");
+  } finally {
+    btn.disabled = false;
+  }
+});
+
 function fmtVideoTime(seconds) {
   const s = Math.round(seconds);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
@@ -689,6 +709,8 @@ async function pollJob(jobId, gen) {
     $("job-started").textContent = fmtDate(job.started_at);
     $("job-finished").textContent = fmtDate(job.finished_at);
     $("job-result").hidden = job.status !== "completed";
+    $("job-failure").hidden = job.status !== "failed";
+    $("job-error").textContent = job.error || "The worker did not send a reason, see its output.";
     $("job-result-link").href = `/processing-jobs/${encodeURIComponent(job.id)}/result`;
 
     if (job.status === "completed") {

@@ -50,6 +50,7 @@ import os
 import subprocess
 import sys
 import zipfile
+from collections import deque
 from pathlib import Path
 
 from PIL import Image
@@ -63,21 +64,24 @@ LONG_SIDE = 1000
 
 
 def run_command(command: list[str], log_path: Path, env: dict | None = None) -> None:
-    """SK: Spustí príkaz, výstup zapisuje do logu aj na konzolu; pri chybe vyhodí CalledProcessError.
+    """SK: Spustí príkaz, výstup zapisuje do logu aj na konzolu; pri chybe vyhodí CalledProcessError s koncom výstupu.
 
-    EN: Runs a command, writes the output to a log and the console; raises CalledProcessError on failure.
+    EN: Runs a command, writes the output to a log and the console; raises CalledProcessError with the end of the output
+    on failure.
     """
     log_path.parent.mkdir(parents=True, exist_ok=True)
     print("Running:", " ".join(map(str, command)), flush=True)
+    tail = deque(maxlen=40)
     with log_path.open("w", encoding="utf-8") as log:
         process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                    text=True, env=env)
         for line in process.stdout:
             log.write(line)
+            tail.append(line)
             print(line, end="", flush=True)
         code = process.wait()
     if code != 0:
-        raise subprocess.CalledProcessError(code, command)
+        raise subprocess.CalledProcessError(code, command, output="".join(tail))
 
 
 def best_model(colmap_directory: Path) -> Path:
