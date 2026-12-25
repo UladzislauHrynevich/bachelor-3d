@@ -277,16 +277,18 @@ Several people open one link, see each other's cameras in the scene and point at
 - Each person is a circle with an emoji or the first letter of the name; the wire camera shows where they look. Someone outside the frame is shown at its edge with an arrow. The emoji is the first character of the name, chosen under "Together"; the server only sees a name.
 - A double click or double tap places a marker on the surface, one per person. If the marker is outside the frame, an arrow at the edge shows where to turn.
 - Exchange: `POST /session` about 10 times per second, up to 3 requests at once, the response contains the state of the others (`gpu/session.py`). Up to 8 people. Whoever does not respond for 10 s disappears together with the marker. Everything is only in memory.
-- Point under the cursor: in client mode a ray against the Gaussians (opacity from 0.5), in server mode `GET /pick`: the expected gsplat depth in a 16×16 crop.
+- Point under the cursor: in client mode a ray against the Gaussians (opacity from 0.5), in server mode `GET /pick`: the depth at which the ray has lost half of its light (`surface_depth`, on the CPU, about 75 ms for 700,000 synthetic Gaussians).
 - In server mode the cameras and markers are drawn for the pose of the displayed frame, not for the current one, so they do not drift from the image during movement.
 
 Limits: in server mode the browser has no depth, so cameras and markers are visible through objects; the camera icon has a constant size on the screen. The program does not check that everyone in client mode has opened the same file. Turn shared viewing off for speed measurements.
 
 Checked in headless Chromium on a synthetic room with fake rendering: three participants (client mode, server mode and a Pixel 7 emulation), the markers were on the chosen objects for everyone, also after horizon levelling; leaving and closing the page remove the participant. On one computer with an added delay of 100 ms per request, a camera change reached the second participant in 112–207 ms, median 151 ms (30 measurements, until the response was received, without the smoothing on the screen).
 
+**Fixed on 2026-12-25: marker beside the object.** In the viewing test in server mode the marker lay on the pot for the person who placed it and beside the pot for the other one. `/pick` returned the mean depth of all Gaussians on the ray (gsplat `ED`), which lies between fog, the object and the wall behind it. The owner does not see the error, because the point stays on their own ray. On a synthetic scene with fog, an object and a wall the mean depth gives the same symptom, the new depth lies on the object. The real room model was not available for the check.
+
 Checked on 2026-12-25 in headless Chromium with a real `--session-only` server and two participants: the link, the return from server mode, the sensitivity (100 px: 20° at 1, 50 px: 20° at 2), avatars inside and outside the frame. A server-mode link with fake rendering and the columns of the CSV work as before.
 
-**Not verified:** `/pick` with real gsplat on a GPU, a real tunnel, the real model of the room, Firefox and Safari, a real phone, the effect on the frame rate on an ordinary computer.
+**Not verified:** the new `/pick` on the GPU server with the real room model, a real tunnel, the real model of the room, Firefox and Safari, a real phone, the effect on the frame rate on an ordinary computer.
 
 ### Viewer on other devices
 

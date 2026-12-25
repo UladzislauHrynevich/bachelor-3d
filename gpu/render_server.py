@@ -97,20 +97,57 @@ def intrinsics(w, h, fov_deg):
     return [[f, 0.0, w / 2], [0.0, f, h / 2], [0.0, 0.0, 1.0]]
 
 
-# SK: px, strana výrezu okolo kurzora: netreba rátať celú snímku
-# EN: px, side of the crop around the cursor: no need to compute the whole frame
-PICK = 16
+def ray_direction(req, u, v):
+    """SK: Lúč cez bod (u, v) snímky v svete viewera; krok 1 pozdĺž neho je jednotka hĺbky pozdĺž osi pohľadu.
 
-
-def pick_intrinsics(w, h, fov_deg, u, v):
-    """SK: K výrezu PICK×PICK, v ktorom je bod (u, v) snímky w×h stredom pixelu [PICK//2, PICK//2].
-
-    EN: K of a PICK×PICK crop where the point (u, v) of a w×h frame is the centre of pixel [PICK//2, PICK//2].
+    EN: Ray through the point (u, v) of the frame in the viewer world; a step of 1 along it is one unit of depth
+    along the view axis.
     """
-    k = intrinsics(w, h, fov_deg)
-    k[0][2] += PICK // 2 + 0.5 - u * w
-    k[1][2] += PICK // 2 + 0.5 - v * h
-    return k
+    half = math.tan(math.radians(req["fov"]) / 2)
+    cam = ((2 * u - 1) * half * req["w"] / req["h"], (1 - 2 * v) * half, -1.0)
+    r = camera_rotation(req["yaw"], req["pitch"])
+    return [sum(r[i][k] * cam[k] for k in range(3)) for i in range(3)]
+
+
+def surface_depth(req, u, v, means, quats, scales, opacities):
+    """SK: Hĺbka, v ktorej lúč cez bod (u, v) stratí polovicu svetla; None, ak ju model nestratí nikde.
+    Nie je to priemer hĺbok (render_mode="ED" v gsplat): ten leží medzi hmlou, predmetom a stenou za ním, kde nič
+    nie je.
+    Vlastník značky chybu nevidí, lebo leží na jeho lúči, ostatní vidia značku vedľa predmetu.
+    Počíta sa na CPU z polí numpy (súradnice súboru, kvaternióny wxyz), GPU medzitým vykresľuje snímky.
+
+    EN: Depth at which the ray through the point (u, v) has lost half of its light; None if the model never stops that
+    much. It is not the mean depth (render_mode="ED" in gsplat): that lies between fog, the object and the wall behind it,
+    where there is nothing. The owner of the marker does not see the error, because it lies on their own ray; the others
+    see the marker beside the object. Computed on the CPU from numpy arrays (file coordinates, wxyz quaternions), while
+    the GPU goes on rendering frames.
+    """
+    import numpy as np
+    eye = np.array([req["x"], req["y"], req["z"]]) * FLIP
+    ray = np.array(ray_direction(req, u, v)) * FLIP
+    axis = np.array(camera_rotation(req["yaw"], req["pitch"]))[:, 2] * FLIP * -1
+    to = means - eye
+    # podľa hĺbky stredov skladá snímku aj gsplat / gsplat composites the frame by the depth of the centres too
+    z = to @ axis
+    # SK: najprv lacný výber: lúč sa gaussiánu môže dotknúť iba do troch sigma najdlhšej osi
+    # EN: a cheap selection first: the ray can touch a Gaussian only within three sigma of its longest axis
+    off = to - (to @ ray / (ray @ ray))[:, None] * ray
+    near = np.flatnonzero((z > 0.01) & ((off * off).sum(1) < (3 * scales.max(1)) ** 2))
+    near = near[np.argsort(z[near])]
+    q, s = quats[near].astype(float), scales[near].astype(float)
+    w, x, y, k = q.T
+    rot = np.array([[1 - 2 * (y * y + k * k), 2 * (x * y - w * k), 2 * (x * k + w * y)],
+                    [2 * (x * y + w * k), 1 - 2 * (x * x + k * k), 2 * (y * k - w * x)],
+                    [2 * (x * k - w * y), 2 * (y * k + w * x), 1 - 2 * (x * x + y * y)]])
+    # v súradniciach, kde je gaussián guľou s polomerom 1 / in the coordinates where the Gaussian is a unit ball
+    a = np.einsum("jin,nj->ni", rot, to[near].astype(float)) / s
+    d = np.einsum("jin,j->ni", rot, ray) / s
+    t = (a * d).sum(1) / (d * d).sum(1)  # kde je lúč stredu najbližšie / where the ray is closest to the centre
+    dist2 = ((a - t[:, None] * d) ** 2).sum(1)
+    alpha = np.where((dist2 < 9) & (t > 0), opacities[near] * np.exp(-dist2 / 2), 0)
+    passed = np.cumprod(1 - alpha)
+    hit = np.flatnonzero(passed <= 0.5)
+    return float(t[hit[0]]) if len(hit) else None
 
 
 def pick_point(req, u, v, depth):
@@ -118,10 +155,7 @@ def pick_point(req, u, v, depth):
 
     EN: Point of the viewer world at the point (u, v) of the frame and at depth `depth` along the view axis.
     """
-    half = math.tan(math.radians(req["fov"]) / 2)
-    cam = ((2 * u - 1) * half * req["w"] / req["h"] * depth, (1 - 2 * v) * half * depth, -depth)
-    r = camera_rotation(req["yaw"], req["pitch"])
-    return [p + sum(r[i][k] * cam[k] for k in range(3)) for i, p in enumerate((req["x"], req["y"], req["z"]))]
+    return [p + depth * d for p, d in zip((req["x"], req["y"], req["z"]), ray_direction(req, u, v))]
 
 
 def parse_ply_header(head: bytes):
@@ -207,6 +241,8 @@ class Renderer:
         import torch
         self.torch = torch
         self.g, self.sh_degree, self.n = load_gaussians(path, "cuda")
+        # na výber bodu, pozri surface_depth / for picking a point, see surface_depth
+        self.cpu = {k: self.g[k].cpu().numpy() for k in ("means", "quats", "scales", "opacities")}
         # jedna GPU → požiadavky sa vykresľujú postupne / one GPU → requests are rendered one after another
         self.lock = threading.Lock()
 
@@ -234,15 +270,7 @@ class Renderer:
 
         EN: Depth of the surface at the point (u, v) of the frame, None if the model has almost nothing there.
         """
-        import torch
-        from gsplat import rasterization
-        view = torch.tensor(pose_to_viewmat(req["x"], req["y"], req["z"], req["yaw"], req["pitch"]), device="cuda")
-        k = torch.tensor(pick_intrinsics(req["w"], req["h"], req["fov"], req["u"], req["v"]), device="cuda")
-        with self.lock:
-            img, alpha, _ = rasterization(**self.g, viewmats=view[None], Ks=k[None], width=PICK, height=PICK,
-                                          sh_degree=self.sh_degree, render_mode="ED")
-            c = PICK // 2
-            return float(img[0, c, c, 0]) if float(alpha[0, c, c, 0]) >= 0.5 else None
+        return surface_depth(req, req["u"], req["v"], **self.cpu)
 
 
 def start_page(session_only):
