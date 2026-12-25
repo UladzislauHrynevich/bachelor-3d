@@ -169,7 +169,7 @@ Pose = position (x, y, z) in world coordinates + yaw and pitch in degrees (rotat
 | Shift | speed ×4 |
 | + / − | base speed ×1.5 / ÷1.5 |
 | speed field | base speed as a number, in scene units per second |
-| mouse with the button held | yaw / pitch, 0.2° per pixel |
+| mouse with the button held | yaw / pitch, 0.2° per pixel × "mouse sensitivity" (0.1 to 5, 1 by default, remembered in the browser; keep 1 when people are compared) |
 | fields x, y, z, yaw, pitch | exact pose as numbers |
 
 If nothing is set, the base speed is half of the scene radius per second, and 1 in server mode without a local scene. Distant Gaussians inflate the radius and the speed becomes too high. For comparisons it must therefore be set explicitly: in the field or with the link parameter `?speed=2`. Loading a scene does not change a speed set this way.
@@ -272,6 +272,9 @@ Several people open one link, see each other's cameras in the scene and point at
 | `python gpu/render_server.py --session-only --tunnel` | no GPU and no model: everyone opens **the same** file in client mode, only poses, names and markers go through the server |
 
 - Participants in both modes can be in one session: the coordinates are shared (file coordinates after the 180° rotation around X, without manual horizon levelling).
+- With a `--session-only` server the link opens client mode and asks for the scene file. If someone switches to server mode, the viewer finds out from `/health` that there are no frames and goes back to client mode.
+- The bare server address opens a short page that says which link to use. The token is not on it.
+- Each person is a circle with an emoji or the first letter of the name; the wire camera shows where they look. Someone outside the frame is shown at its edge with an arrow. The emoji is the first character of the name, chosen under "Together"; the server only sees a name.
 - A double click or double tap places a marker on the surface, one per person. If the marker is outside the frame, an arrow at the edge shows where to turn.
 - Exchange: `POST /session` about 10 times per second, up to 3 requests at once, the response contains the state of the others (`gpu/session.py`). Up to 8 people. Whoever does not respond for 10 s disappears together with the marker. Everything is only in memory.
 - Point under the cursor: in client mode a ray against the Gaussians (opacity from 0.5), in server mode `GET /pick`: the expected gsplat depth in a 16×16 crop.
@@ -280,6 +283,8 @@ Several people open one link, see each other's cameras in the scene and point at
 Limits: in server mode the browser has no depth, so cameras and markers are visible through objects; the camera icon has a constant size on the screen. The program does not check that everyone in client mode has opened the same file. Turn shared viewing off for speed measurements.
 
 Checked in headless Chromium on a synthetic room with fake rendering: three participants (client mode, server mode and a Pixel 7 emulation), the markers were on the chosen objects for everyone, also after horizon levelling; leaving and closing the page remove the participant. On one computer with an added delay of 100 ms per request, a camera change reached the second participant in 112–207 ms, median 151 ms (30 measurements, until the response was received, without the smoothing on the screen).
+
+Checked on 2026-12-25 in headless Chromium with a real `--session-only` server and two participants: the link, the return from server mode, the sensitivity (100 px: 20° at 1, 50 px: 20° at 2), avatars inside and outside the frame. A server-mode link with fake rendering and the columns of the CSV work as before.
 
 **Not verified:** `/pick` with real gsplat on a GPU, a real tunnel, the real model of the room, Firefox and Safari, a real phone, the effect on the frame rate on an ordinary computer.
 

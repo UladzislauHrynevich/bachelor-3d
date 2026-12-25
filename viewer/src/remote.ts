@@ -95,6 +95,8 @@ export class RemoteView {
   private idleSince: number | null = null; // kedy kamera zastala / when the camera stopped
   lastError = "";
   onFrame: (f: RemoteFrame) => void = () => {};
+  // server na tejto adrese /render nepozná / the server at this address does not know /render
+  onNotFound: () => void = () => {};
 
   constructor(private canvas: HTMLCanvasElement, public base: string, public token: string) {}
 
@@ -179,6 +181,7 @@ export class RemoteView {
     } catch (e) {
       if (seq <= this.drawnSeq) return; // na obrazovke je už novšia snímka / a newer frame is already on screen
       this.lastError = (e as Error).message;
+      if (this.lastError.startsWith("404 ")) this.onNotFound();
       this.inputs.delete(seq);
       this.control.reset();
       this.lastSent = null; // skúsiť znova, ale najskôr po sekunde / retry, but not before a second has passed

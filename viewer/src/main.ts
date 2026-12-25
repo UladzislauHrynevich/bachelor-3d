@@ -7,6 +7,8 @@ import { RemoteView, MAX_IN_FLIGHT, orbitPose, type Orbit, type RenderParams } f
 import { rollScene } from "./tilt";
 import { twoFingers, DoubleTap, type Point } from "./touch";
 import { linkParams } from "./link";
+import { DEG_PER_PX, sensitivity } from "./look";
+import { FACES, withFace } from "./avatar";
 import { SharedSession, colorOf, nameOf, type Vec3, type Quat } from "./session";
 import { drawOverlay, containRect, type Avatar, type Marker } from "./overlay";
 
@@ -33,6 +35,7 @@ let tilt = new THREE.Quaternion();
 content.quaternion.copy(FLIP);
 scene.add(content);
 const boxHelper = new THREE.Box3Helper(new THREE.Box3(), 0xffaa00);
+boxHelper.visible = false; // kým nie je scéna, niet čo ohraničiť / nothing to frame until there is a scene
 content.add(boxHelper);
 
 let mesh: SplatMesh | null = null;
@@ -89,6 +92,16 @@ function setSpeed(v: number, keep = keepSpeed) {
   if (document.activeElement !== speedInput) speedInput.value = String(+v.toPrecision(3));
 }
 speedInput.oninput = () => setSpeed(Number(speedInput.value), true);
+const sensInput = $<HTMLInputElement>("sens");
+let sens = 1;
+try { sens = sensitivity(localStorage.getItem("sensitivity")); } catch { /* úložisko blokované: platí 1 / storage blocked: 1 is used */ }
+sensInput.value = String(sens);
+sensInput.oninput = () => {
+  sens = sensitivity(sensInput.value);
+  try { localStorage.setItem("sensitivity", String(sens)); } catch { /* platí do obnovenia stránky / lasts until reload */ }
+};
+// ukázať hodnotu, ktorá naozaj platí / show the value really in use
+sensInput.onchange = () => { sensInput.value = String(sens); };
 function showPose() {
   for (const [k, input] of poseInputs) if (document.activeElement !== input) input.value = pose[k].toFixed(k === "yaw" || k === "pitch" ? 1 : 3);
 }
@@ -116,8 +129,8 @@ view.addEventListener("pointermove", (e) => {
     // 100 px = jedna sekunda WASD / 100 px = one second of WASD
     step(g.forward * speed / 100, g.right * speed / 100, g.up * speed / 100);
   } else {
-    pose.yaw -= (now.x - last.x) * 0.2;
-    pose.pitch -= (now.y - last.y) * 0.2;
+    pose.yaw -= (now.x - last.x) * DEG_PER_PX * sens;
+    pose.pitch -= (now.y - last.y) * DEG_PER_PX * sens;
   }
   pointers.set(e.pointerId, now);
   noteInput(e);
@@ -223,7 +236,7 @@ function setMode(m: string) {
   modeSel.value = serverMode ? "server" : "client";
   remoteCanvas.hidden = !serverMode;
   // scéna je na serveri, lokálny súbor netreba / the scene lives on the server, no local file needed
-  if (serverMode) $("drop").hidden = true;
+  $("drop").hidden = serverMode || !!fileName;
   renderer.domElement.style.visibility = serverMode ? "hidden" : "visible";
   remote.base = srvUrl.value.trim();
   remote.token = srvToken.value.trim();
@@ -235,6 +248,23 @@ function setMode(m: string) {
   if (serverMode && !remote.base) status.textContent = "Server mode: enter the render server URL and the token.";
 }
 modeSel.onchange = () => setMode(modeSel.value);
+const NEED_FILE = "Shared viewing: open the scene file (.ply) on this computer.\nEveryone opens the same file; this server sends no pictures.";
+// SK: server spustený s --session-only snímky nemá: namiesto opakovanej chyby 404 prejsť do režimu klienta
+// EN: a server started with --session-only has no frames: go to client mode instead of repeating the error 404
+remote.onNotFound = async () => {
+  const base = remote.base;
+  try {
+    const res = await fetch(new URL("health", base.endsWith("/") ? base : base + "/"), { cache: "no-store" });
+    if (!(await res.text()).startsWith("ok session only") || !serverMode || remote.base !== base) return;
+  } catch { return; /* chyba 404 zostane v HUD / the 404 stays in the HUD */ }
+  setMode("client");
+  if (mesh) status.textContent = "This server is only for shared viewing and sends no pictures, so the mode is client again.";
+  else askForFile();
+};
+function askForFile() {
+  $("drop-text").textContent = NEED_FILE;
+  status.textContent = NEED_FILE;
+}
 srvUrl.onchange = srvToken.onchange = srvQ.onchange = srvScale.onchange = srvInFlight.onchange = () => setMode(modeSel.value);
 
 remote.onFrame = (f) => {
@@ -295,6 +325,11 @@ function joinSession() {
 }
 joinBtn.onclick = () => { if (!session.active) return joinSession(); marker = null; markerNote = ""; session.leave(); };
 unmarkBtn.onclick = () => { marker = null; showSession(); };
+$("faces").append(...FACES.map((face) => {
+  const b = Object.assign(document.createElement("button"), { textContent: face, className: "secondary", title: "Use as my avatar" });
+  b.onclick = () => { nickname.value = withFace(nickname.value, face).slice(0, nickname.maxLength); nickname.dispatchEvent(new Event("input")); };
+  return b;
+}));
 nickname.oninput = () => {
   session.name = nickname.value.trim();
   try { localStorage.setItem("nickname", session.name); } catch { /* úložisko blokované: meno platí do obnovenia stránky / storage blocked: the name lasts until reload */ }
@@ -648,6 +683,10 @@ $<HTMLInputElement>("file").onchange = (e) => {
   const f = (e.target as HTMLInputElement).files?.[0];
   if (f) load(f).catch((err) => (status.textContent = `Error: ${err?.message ?? err}`));
 };
+// SK: bez zastavenia by #view zachytil ukazovateľ a tlačidlo by kliknutie nedostalo
+// EN: without stopping it #view would capture the pointer and the button would not get the click
+$("choose").onpointerdown = (e) => e.stopPropagation();
+$("choose").onclick = () => $("file").click();
 view.ondragover = (e) => { e.preventDefault(); document.body.classList.add("dragover"); };
 view.ondragleave = () => document.body.classList.remove("dragover");
 view.ondrop = (e) => {
@@ -671,6 +710,9 @@ if (p0?.length === 5 && p0.every(Number.isFinite)) { [pose.x, pose.y, pose.z, po
 setSpeed(speed); // zobraziť predvolenú hodnotu / show the default
 setSpeed(Number(params.get("speed")), true); // chýba alebo je neplatná: ignoruje sa / missing or invalid: ignored
 if (params.get("inflight")) srvInFlight.value = params.get("inflight")!;
+// SK: niektoré prehliadače po obnovení stránky vrátia starú voľbu v zozname, hoci viewer začína v režime klienta
+// EN: some browsers restore the old choice in the list after a reload although the viewer starts in client mode
+setMode("client");
 if (params.get("render")) {
   srvUrl.value = params.get("render")!;
   srvToken.value = params.get("token") ?? "";
@@ -679,5 +721,8 @@ if (params.get("render")) {
 if (params.get("session")) {
   srvUrl.value = params.get("session")!;
   srvToken.value = params.get("token") ?? "";
+  // SK: bez ?render= server snímky neposiela: scénu si každý otvorí zo súboru
+  // EN: without ?render= the server sends no frames: everyone opens the scene from a file
+  if (!params.get("render") && !sceneUrl) askForFile();
   joinSession();
 }
