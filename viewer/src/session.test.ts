@@ -1,18 +1,20 @@
 // SK: Samokontrola session.ts a overlay.ts: pripojenie, oneskorené odpovede, chyby, premietanie značiek.
 // EN: Self-check for session.ts and overlay.ts: joining, late answers, errors, projection of marks.
 import assert from "node:assert/strict";
+import { settled } from "./settled.ts";
 import * as THREE from "three";
 import { SharedSession, nameOf } from "./session.ts";
 import { containRect, toCamera, toPixel, segment, edge } from "./overlay.ts";
 
 const g = globalThis as any;
-const settle = () => new Promise((r) => setTimeout(r, 5));
+let unanswered = 0;
+const settle = () => settled(s, () => unanswered);
 const near = (a: number, b: number, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} ≠ ${b}`);
 
 // --- relácia proti falošnému serveru / session against a fake server ---
 const sent: any[] = [];
 const answers: ((status: number, body?: unknown) => void)[] = [];
-g.fetch = (url: string, init: any) => { sent.push({ url, ...JSON.parse(init.body) }); return new Promise((res) => answers.push((status, body) => res(new Response(JSON.stringify(body), { status })))); };
+g.fetch = (url: string, init: any) => { sent.push({ url, ...JSON.parse(init.body) }); unanswered++; return new Promise((res) => answers.push((status, body) => { unanswered--; res(new Response(JSON.stringify(body), { status })); })); };
 const s = new SharedSession(() => ({ pos: [1, 2, 3], rot: [0, 0, 0, 1], marker: null }));
 let changes = 0;
 s.onChange = () => changes++;
