@@ -67,6 +67,7 @@ Calls the functions of `backend/services/processing_service.py` directly.
 - `select_frame_indices` (choice of frame numbers): the numbers are unique and evenly spaced (parametrized: 120/10, 120/120, 1000/300, 2001/2000, 37/10); never more than the video has frames.
 - `POST /projects/{id}/video`:
   - exactly `frame_count` frames are extracted; if more are requested than exist, all are taken; without `frame_count` the recommended number is used (1 frame per second, from 200 to 300, at most 3 frames per second for a short video); the maximum is 2000;
+  - `frame_interval_s` gives length / interval frames, rounded; too few or too many frames, or an unknown length → 400 and nothing is stored; both fields together, zero, a negative or a non-finite value → 422;
   - the extracted frames match the chosen numbers: for 3 frames the reference is decoded by a separate `ffmpeg -vf select=eq(n,…)` call and the pixels are compared byte by byte;
   - not a video / a picture without a video stream → 400; `frame_count` out of range (0, 9, 2001, 5000) → 422; the file is too large (the limit is lowered to 1000 bytes in the test) → 413 and the file is deleted;
   - unknown project → 404;

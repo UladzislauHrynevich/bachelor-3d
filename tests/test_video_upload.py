@@ -83,8 +83,10 @@ def create_project(engine, tmp_path):
 
 
 def upload(client, project_id, video_path, frame_count=None,
-           filename="clip.mp4"):
+           filename="clip.mp4", interval=None):
     data = {} if frame_count is None else {"frame_count": str(frame_count)}
+    if interval is not None:
+        data["frame_interval_s"] = str(interval)
     with open(video_path, "rb") as file:
         return client.post(
             f"/projects/{project_id}/video",
@@ -220,6 +222,57 @@ def test_recommended_count_is_used_without_frame_count(api, test_video):
     assert metadata["extracted_frame_count"] == 12
     assert metadata["frame_count_source"] == "recommended"
     assert metadata["recommendation"]["basis"] == "too_short"
+
+
+@pytest.mark.parametrize("duration,interval,count", [
+    (268, 1, 268), (268, 2, 134), (268, 0.5, 536),
+    (268, 5, 54),               # 53,6 sa zaokrúhli / 53.6 is rounded
+    (100, 10, 10), (1000, 0.5, 2000),
+])
+def test_frame_count_for_interval(duration, interval, count):
+    assert video_service.frame_count_for_interval(duration, interval) == count
+
+
+@pytest.mark.parametrize("duration,interval", [
+    (90, 10), (1001, 0.5), (4, 5e-324), (None, 1), (0, 1),
+])
+def test_interval_outside_the_limits_is_refused(duration, interval):
+    with pytest.raises(video_service.InvalidVideoError):
+        video_service.frame_count_for_interval(duration, interval)
+
+
+def test_interval_sets_how_often_frames_are_taken(api, test_video):
+    client, engine, tmp_path = api
+    project_id = create_project(engine, tmp_path)
+
+    body = upload(client, project_id, test_video, interval=0.2).json()
+
+    assert (body["frame_count_source"], body["requested_interval_s"]) == ("interval", 0.2)
+    metadata = client.get(f"/projects/{project_id}/videos/{body['video_id']}").json()
+    assert metadata["status"] == "done", metadata["error"]
+    assert metadata["requested_frame_count"] == metadata["extracted_frame_count"] == 20
+    times = [f["timestamp_s"] for f in read_frames_json(tmp_path, project_id, body["video_id"])]
+    assert [b - a for a, b in zip(times, times[1:])] == pytest.approx([0.2] * 19, abs=1e-5)
+
+
+def test_interval_giving_too_few_frames_stores_nothing(api, test_video):
+    client, engine, tmp_path = api
+    project_id = create_project(engine, tmp_path)
+
+    response = upload(client, project_id, test_video, interval=1)  # 4 snímky / 4 frames
+
+    assert response.status_code == 400
+    assert "too few frames" in response.json()["detail"]
+    assert list((tmp_path / project_id / "videos").iterdir()) == []
+
+
+def test_bad_interval_or_both_fields_return_422(api, test_video):
+    client, engine, tmp_path = api
+    project_id = create_project(engine, tmp_path)
+
+    for bad in ("0", "-1", "nan", "inf", "abc"):
+        assert upload(client, project_id, test_video, interval=bad).status_code == 422
+    assert upload(client, project_id, test_video, frame_count=10, interval=0.2).status_code == 422
 
 
 def test_not_a_video_returns_400(api, tmp_path):
