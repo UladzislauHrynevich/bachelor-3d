@@ -73,6 +73,11 @@ Kaggle, Tesla T4, PyTorch 2.11.0+cu130, gsplat 1.5.3, pycolmap 4.2.1. The first 
 
 The input is a private video, so the numbers cannot be repeated by others, but the procedure works with any scene. `gpu/room_masks.py` makes masks of the screens, `gpu/room_poses.py` the camera poses, `gpu/run_room.py` runs series V to Y; each script starts with its usage. The scripts are rewritten from the Kaggle notebooks and have not run on a GPU in this form.
 
+## Added repeats
+
+`gpu/run_repeats.py` on Kaggle T4 x2, inputs as above: `B` trains the subsets of series B with the opacity reset and seeds 0, 1, 2
+(12 runs), `room` adds seed 2 to series X and Y (8 runs). The status is planned; so far only checked with a stand-in for training.
+
 ## Checked without a GPU
 
 On 2026-12-25 in a fresh copy: the three subset files match, the scripts of series B to G start 46 trainings with the expected number of images, seed and settings (the training replaced by a program that only writes them down), and both evaluation scripts run on made-up results. **Not verified:** the whole procedure on a GPU from this description.

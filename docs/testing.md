@@ -78,6 +78,10 @@ Calls the functions of `backend/services/processing_service.py` directly.
 - `GET .../frames/{filename}`: the file is returned; **protection against leaving the folder** (path traversal): `../`, URL encoding `%2E%2E`, `\`, an absolute path, names that are not in the list of frames → refused.
 - `GET /ui/`: the page is returned (HTML, with the button that starts processing). The logic of the page is not tested.
 
+### `tests/test_run_repeats.py`: added repeats (`gpu/run_repeats.py`)
+- With a stand-in for training: every run of series B with the reset (12) and of the third seed of the room (8) gets the planned number of images, seed, threshold and opacity reset.
+- The room repeats cover exactly the settings of series X and Y. A failed first run stops the script with its log.
+
 ### `tests/test_splits.py`: test views and training subsets (`gpu/splits.py`)
 - `drop_every` removes the k-th, 2k-th, … element.
 - Test views = every 8th of the sorted names (16 of 128), the order of the input does not matter.
