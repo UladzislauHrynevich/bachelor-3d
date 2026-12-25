@@ -38,6 +38,9 @@ content.add(boxHelper);
 let mesh: SplatMesh | null = null;
 let ply: Ply | null = null;
 let fileName = "";
+// SK: pod čím sa ukladá náklon: scény z backendu sa všetky volajú scene.ply, preto celá cesta s číslom úlohy
+// EN: what the tilt is saved under: all scenes from the backend are called scene.ply, so the whole path with the job id
+let sceneKey = "";
 let full: Pick<Filter, "min" | "max"> = { min: [0, 0, 0], max: [0, 0, 0] };
 const filter: Filter = { min: [0, 0, 0], max: [0, 0, 0], minOpacity: 0 };
 
@@ -131,7 +134,7 @@ addEventListener("blur", () => keys.clear());
 
 // ---- SK: vyrovnanie horizontu (iba režim klienta: render server náklon nepozná) ----
 // ---- EN: horizon levelling (client mode only: the render server does not know the tilt) ----
-const tiltKey = () => `tilt:${fileName}`;
+const tiltKey = () => `tilt:${sceneKey}`;
 function setTilt(q: THREE.Quaternion, pos: THREE.Vector3) {
   tilt = q;
   content.quaternion.copy(tilt).multiply(FLIP);
@@ -553,13 +556,14 @@ async function loadUrl(url: string) {
   status.textContent = `Downloading ${url}…`;
   const res = await fetch(url);
   if (!res.ok) throw new Error(`${res.status} ${res.statusText} — ${url}`);
-  const name = new URL(url, location.href).pathname.split("/").pop() || "scene.ply";
-  await loadBuffer(await res.arrayBuffer(), name);
+  const path = new URL(url, location.href).pathname;
+  await loadBuffer(await res.arrayBuffer(), path.split("/").pop() || "scene.ply", path);
 }
 
-async function loadBuffer(buf: ArrayBuffer, name: string) {
+async function loadBuffer(buf: ArrayBuffer, name: string, key = name) {
   const file = { name };
   fileName = file.name;
+  sceneKey = key;
   $("drop").hidden = true;
   ply = null;
   edit.disabled = true;
@@ -637,7 +641,7 @@ $("export").onclick = () => {
 
 $<HTMLInputElement>("file").onchange = (e) => {
   const f = (e.target as HTMLInputElement).files?.[0];
-  if (f) load(f).catch((err) => (status.textContent = `Error: ${err.message}`));
+  if (f) load(f).catch((err) => (status.textContent = `Error: ${err?.message ?? err}`));
 };
 view.ondragover = (e) => { e.preventDefault(); document.body.classList.add("dragover"); };
 view.ondragleave = () => document.body.classList.remove("dragover");
@@ -645,7 +649,7 @@ view.ondrop = (e) => {
   e.preventDefault();
   document.body.classList.remove("dragover");
   const f = e.dataTransfer?.files[0];
-  if (f) load(f).catch((err) => (status.textContent = `Error: ${err.message}`));
+  if (f) load(f).catch((err) => (status.textContent = `Error: ${err?.message ?? err}`));
 };
 
 // SK: ?render= s tokenom zapne režim servera, ?speed= je v jednotkách za sekundu. ?session= s tokenom pripojí do
@@ -656,7 +660,7 @@ view.ondrop = (e) => {
 // The same parameters work after #: the browser does not send that part to the host of the page, so the token stays private.
 const params = linkParams(location.search, location.hash);
 const sceneUrl = params.get("scene");
-if (sceneUrl) loadUrl(sceneUrl).catch((err) => (status.textContent = `Error: ${err.message}`));
+if (sceneUrl) loadUrl(sceneUrl).catch((err) => (status.textContent = `Error: ${err?.message ?? err}`));
 const p0 = params.get("pose")?.split(",").map(Number);
 if (p0?.length === 5 && p0.every(Number.isFinite)) { [pose.x, pose.y, pose.z, pose.yaw, pose.pitch] = p0; keepPose = true; }
 setSpeed(speed); // zobraziť predvolenú hodnotu / show the default
