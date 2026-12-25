@@ -90,6 +90,18 @@ function sorted() {
   });
 }
 
+// scéna úlohy vo vieweri / the scene of a job in the viewer
+function openLink(r) {
+  const a = document.createElement("a");
+  a.textContent = "Open";
+  a.target = "_blank";
+  a.rel = "noopener";
+  a.href = `/viewer/#scene=/processing-jobs/${r.job_id}/scene.ply` + (r.start_pose ? `&pose=${r.start_pose.join(",")}` : "");
+  const td = cell("");
+  td.append(a);
+  return td;
+}
+
 function cell(text, left) {
   const td = document.createElement("td");
   td.textContent = text;
@@ -106,7 +118,7 @@ function show() {
     if (i === sortBy) th.setAttribute("aria-sort", descending ? "descending" : "ascending");
     th.append(button);
     return th;
-  }));
+  }), document.createElement("th"));
   $("body").replaceChildren(...sorted().map((r) => {
     const tr = document.createElement("tr");
     tr.title = `job ${r.job_id}`;
@@ -118,9 +130,9 @@ function show() {
     if (r.error) {
       const td = cell(r.error, true);
       td.classList.add("err");
-      td.colSpan = COLUMNS.length - 2;
+      td.colSpan = COLUMNS.length - 1;
       tr.append(td);
-    }
+    } else tr.append(openLink(r));
     return tr;
   }));
 }

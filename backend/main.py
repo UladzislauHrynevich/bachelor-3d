@@ -8,6 +8,7 @@ from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend.routers.gpu import router as gpu_router
+from backend.routers.models import router as models_router
 from backend.routers.projects import router as projects_router
 from backend.routers.processing import router as processing_router
 from backend.routers.videos import router as videos_router
@@ -45,6 +46,7 @@ app.include_router(projects_router)
 app.include_router(processing_router)
 app.include_router(videos_router)
 app.include_router(gpu_router)
+app.include_router(models_router)
 
 
 @app.get("/", include_in_schema=False)
