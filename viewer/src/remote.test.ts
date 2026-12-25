@@ -1,6 +1,7 @@
 // SK: Samokontrola remote.ts: adresa požiadavky, hlavičky s časmi, meraný oblet.
 // EN: Self-check for remote.ts: request URL, timing headers, benchmark orbit.
 import assert from "node:assert/strict";
+import { settled } from "./settled.ts";
 import { renderUrl, parseTimings, orbitPose, RemoteView, type RemoteFrame } from "./remote.ts";
 
 const pose = { x: 1.23456789, y: 0, z: -5, yaw: 90, pitch: -10 };
@@ -38,9 +39,11 @@ const rv = new RemoteView({ width: 0, height: 0, getContext: () => ({ drawImage(
 const frames: RemoteFrame[] = [];
 rv.onFrame = (f) => frames.push(f);
 const size = { w: 640, h: 360, fov: 60, q: 80 };
+let unanswered = 0;
+const settle = () => settled(rv, () => unanswered);
 const at = async (x: number, now: number, input: number | null = null) => {
   rv.tick({ x, y: 0, z: 0, yaw: 0, pitch: 0 }, size, now, input);
-  await new Promise((r) => setTimeout(r, 5)); // nechať požiadavku dobehnúť / let the request finish
+  await settle(); // nechať požiadavku dobehnúť / let the request finish
 };
 await at(0, 1000, 990);
 await at(1, 1016);
@@ -55,11 +58,13 @@ assert.deepEqual([frames[0].width, frames[0].height], [640, 360]);
 // SK: viac požiadaviek naraz: prekrývajú sa, oneskorená snímka sa zahodí, jej vstup sa započíta novšej
 // EN: several requests in flight: overlapping, a late frame is dropped, its input is counted with the newer frame
 const answers: ((ok: boolean) => void)[] = [];
-g.fetch = () => new Promise((res, rej) => answers.push((ok) => (ok ? res(new Response(new Blob(["jpeg"]))) : rej(new Error("net")))));
+g.fetch = () => new Promise((res, rej) => {
+  unanswered++;
+  answers.push((ok) => { unanswered--; if (ok) res(new Response(new Blob(["jpeg"]))); else rej(new Error("net")); });
+});
 frames.length = 0;
 rv.invalidate();
 rv.fixedLimit = 3;
-const settle = () => new Promise((r) => setTimeout(r, 5));
 await at(10, 5000, 4990); await at(11, 5016, 5010); await at(12, 5032); await at(13, 5048, 5045);
 assert.equal(answers.length, 3); // 4. čaká na voľné miesto / the 4th waits for a free place
 answers[1](true); await settle(); // 11 predbehne 10 / 11 overtakes 10
