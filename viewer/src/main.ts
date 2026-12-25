@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { SparkRenderer, SplatMesh } from "@sparkjsdev/spark";
-import { parsePly, filterPly, bounds, type Ply, type Filter } from "./ply";
+import { parsePly, filterPly, bounds, coreBounds, type Ply, type Filter } from "./ply";
 import { Recorder, type Pose, type SummaryKey } from "./metrics";
 import { routePose, routeSeconds, shiftLeft, novelty, type Route } from "./route";
 import { RemoteView, MAX_IN_FLIGHT, orbitPose, type Orbit, type RenderParams } from "./remote";
@@ -546,6 +546,7 @@ function frame(min: THREE.Vector3, max: THREE.Vector3) {
 }
 
 async function load(file: File) {
+  if (sceneUrl) keepPose = false; // ?pose= patrila scéne z odkazu / ?pose= belonged to the scene from the link
   status.textContent = `Reading ${file.name}…`;
   await loadBuffer(await file.arrayBuffer(), file.name);
 }
@@ -581,7 +582,11 @@ async function loadBuffer(buf: ArrayBuffer, name: string, key = name) {
   restoreTilt();
   content.updateMatrixWorld();
   if (ply) {
-    frame(new THREE.Vector3(...full.min), new THREE.Vector3(...full.max));
+    const core = coreBounds(ply);
+    frame(new THREE.Vector3(...core.min), new THREE.Vector3(...core.max));
+    // vzdialené splaty zostanú viditeľné / far splats stay visible
+    camera.far = Math.max(camera.far, 2 * new THREE.Vector3(...full.min).distanceTo(new THREE.Vector3(...full.max)));
+    camera.updateProjectionMatrix();
     edit.disabled = false;
     syncBox();
     status.textContent = `${file.name}\n${ply.count.toLocaleString()} splats`;

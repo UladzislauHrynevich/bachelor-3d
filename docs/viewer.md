@@ -8,6 +8,8 @@ Status: loading, camera pose control (x, y, z, yaw, pitch), recording of measure
 
 The interface is in English.
 
+First view: without `?pose=` the camera is placed by the main part of the scene, leaving out the outermost 2 % of splats on each side of each axis. The default speed follows the same size. The crop box and the orbit still use the full bounds.
+
 ## 1. Overview
 
 ### Context
