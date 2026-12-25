@@ -154,10 +154,11 @@ def fail_job(
 @router.post("/processing-jobs/{job_id}/retry")
 def retry_job(
     job_id: UUID,
+    abandoned: bool = False,
     db: Session = Depends(get_db)
 ):
     try:
-        job = retry_processing_job(db, job_id)
+        job = retry_processing_job(db, job_id, abandoned)
     except ValueError as e:
         raise HTTPException(
             status_code=409,
