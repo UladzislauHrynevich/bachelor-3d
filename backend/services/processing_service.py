@@ -202,14 +202,18 @@ def fail_processing_job(
     
 def retry_processing_job(
     db: Session,
-    job_id: UUID
+    job_id: UUID,
+    abandoned: bool = False,
 ) -> ProcessingJob | None:
+    """SK: abandoned: používateľ vie, že notebook skončil, a nechce čakať na stale_after().
+
+    EN: abandoned: the user knows that the notebook has ended and does not want to wait for stale_after()."""
     job = db.get(ProcessingJob, job_id)
 
     if job is None:
         return None
 
-    if job.status != "failed":
+    if job.status != "failed" and not (abandoned and job.status == "processing"):
         raise ValueError(
             "Only failed jobs can be retried"
         )

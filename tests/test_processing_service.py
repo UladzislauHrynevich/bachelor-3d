@@ -80,6 +80,20 @@ def test_processing_job_failure_and_retry(db):
 
 
 
+def test_job_of_a_stopped_notebook_returns_to_the_queue(db):
+    project = Project(status="created")
+    db.add(project)
+    db.commit()
+    create_processing_job(db, project.id)
+    job = claim_next_pending_job(db)
+    with pytest.raises(ValueError):
+        retry_processing_job(db, job.id)
+    assert retry_processing_job(db, job.id, abandoned=True).status == "pending"
+    with pytest.raises(ValueError):
+        retry_processing_job(db, job.id, abandoned=True)
+    assert claim_next_pending_job(db).id == job.id
+
+
 def test_cannot_retry_completed_job(db):
     project = Project()
     db.add(project)

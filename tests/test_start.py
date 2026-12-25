@@ -46,6 +46,27 @@ def test_only_a_clean_main_is_updated(repo):
     assert not start.new_version()
 
 
+def test_rewritten_history_with_the_same_files_is_updated(repo, monkeypatch):
+    git, commit, home = repo
+    # SK: na GitHube má ten istý obsah iný commit, potom pribudla zmena
+    # EN: on GitHub the same contents have a different commit, then a change was added
+    git("github", "commit", "-q", "--amend", "-m", "rewritten")
+    commit("github", "two")
+    assert start.new_version()
+    monkeypatch.setattr(start.os, "execv", lambda program, args: None)
+    start.update()
+    assert (home / "file").read_text() == "two"
+
+
+@pytest.mark.parametrize("address", ["git@github.com:me/r.git", "ssh://git@github.com/me/r.git", "https://github.com/me/r.git"])
+def test_service_does_not_need_an_ssh_key(monkeypatch, address):
+    commands = []
+    monkeypatch.setattr(start, "output", lambda *command: address)
+    monkeypatch.setattr(start.subprocess, "run", lambda command, **options: commands.append(command))
+    start.fetch()
+    assert "https://github.com/me/r.git" in commands[0]
+
+
 def test_update_takes_the_new_version_and_restarts_the_script(repo, monkeypatch):
     git, commit, home = repo
     commit("github", "two")

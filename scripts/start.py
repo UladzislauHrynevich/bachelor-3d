@@ -73,25 +73,46 @@ def check_programs():
         sys.exit(f"Missing programs: {', '.join(missing)}. Arch Linux: sudo pacman -S git ffmpeg")
 
 
+def fetch():
+    """SK: Stiahne main cez HTTPS aj pri adrese git@github.com: služba nemá prístup k SSH kľúču s heslom.
+
+    EN: Gets main over HTTPS even with a git@github.com address: the service cannot use an SSH key with a passphrase.
+    """
+    address = re.sub(r"^(ssh://)?git@github\.com[:/]", "https://github.com/", output("git", "remote", "get-url", "origin"))
+    # SK: bez terminálu sa git nesmie pýtať na heslo
+    # EN: without a terminal git must not ask for a password
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    subprocess.run(["git", "fetch", "-q", address, "+main:refs/remotes/origin/main"],
+                   cwd=ROOT, check=True, timeout=60, env=env)
+
+
+def own_commits():
+    """SK: Má miestny main obsah, ktorý na GitHube nikdy nebol? Prepísaná história s rovnakými súbormi sa nepočíta.
+
+    EN: Does the local main have contents that were never on GitHub? A rewritten history with the same files does not
+    count.
+    """
+    if output("git", "rev-list", "--count", "origin/main..HEAD") == "0":
+        return False
+    return output("git", "rev-parse", "HEAD^{tree}") not in output("git", "log", "--format=%T", "origin/main").split()
+
+
 def new_version():
     """SK: Je na GitHube novšia verzia, ktorú možno bezpečne prevziať?
 
     EN: Is there a newer version on GitHub that can be taken safely?
     """
-    # SK: bez terminálu sa git nesmie pýtať na heslo
-    # EN: without a terminal git must not ask for a password
-    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
     try:
         if output("git", "branch", "--show-current") != "main":
             say("Not updated: the current branch is not main.")
             return False
-        subprocess.run(["git", "fetch", "-q", "origin", "main"], cwd=ROOT, check=True, timeout=60, env=env)
+        fetch()
         if output("git", "rev-list", "--count", "HEAD..origin/main") == "0":
             return False
         if output("git", "status", "--porcelain", "--untracked-files=no"):
             say("Not updated: there are uncommitted changes.")
             return False
-        if output("git", "rev-list", "--count", "origin/main..HEAD") != "0":
+        if own_commits():
             say("Not updated: main has own commits that are not on GitHub.")
             return False
         return True
@@ -104,7 +125,9 @@ def update():
     if not new_version():
         return
     try:
-        run("git", "merge", "-q", "--ff-only", "origin/main")
+        # SK: --keep odmietne prepísať necommitnuté zmeny; vlastné commity vylúčil new_version()
+        # EN: --keep refuses to overwrite uncommitted changes; new_version() has ruled out own commits
+        run("git", "reset", "-q", "--keep", "origin/main")
     except subprocess.CalledProcessError as error:
         say(f"Not updated, starting the current version ({error}).")
         return
@@ -198,7 +221,11 @@ def open_page(wait_s=600):
     deadline = time.monotonic() + wait_s
     while not is_running():
         if time.monotonic() > deadline:
-            sys.exit(f"The backend did not start. Reason: journalctl --user -u {SERVICE} -n 50")
+            text = f"The backend did not start. Reason: journalctl --user -u {SERVICE} -n 50"
+            # po kliknutí na ikonu terminál nevidno / after a click on the icon there is no terminal
+            if shutil.which("notify-send"):
+                subprocess.run(["notify-send", "Bachelor 3D", text], check=False)
+            sys.exit(text)
         time.sleep(0.5)
     if shutil.which("xdg-open"):
         subprocess.run(["xdg-open", URL], check=False)
