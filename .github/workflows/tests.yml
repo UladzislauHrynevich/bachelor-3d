@@ -43,6 +43,10 @@ jobs:
       # EN: tests of the scripts need pycolmap, scipy and OpenCV; without torch and gsplat their tests are skipped
       - name: Install Python packages
         run: pip install -r requirements.txt pycolmap==4.2.1 scipy opencv-python-headless
+      # SK: spojenie s GPU notebookom sa skúša so skutočným programom chisel
+      # EN: the connection to the GPU notebook is tried with the real program chisel
+      - name: Install chisel
+        run: sudo install "$(python -c 'from gpu.tunnel import chisel_binary; print(chisel_binary())')" /usr/local/bin/chisel
       - name: Tests
         run: python -m pytest -q -rs
       # SK: testy používajú SQLite, preto sa migrácie skúšajú zvlášť na PostgreSQL

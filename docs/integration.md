@@ -79,13 +79,14 @@ the `.ply` has to be uploaded as a dataset as before.
 ## Worker on Kaggle/Colab (16.12.2026)
 
 ```bash
-# 1. on the machine with the backend
-uvicorn backend.main:app
+# 1. on the machine with the backend (or nothing at all after python scripts/start.py --install)
+python scripts/start.py
 
-# 2. in Colab: gpu/colab_worker.ipynb, cell 3 prints a ready command
-# 3. on the machine with the backend, from the repository root, in a second terminal
-python scripts/connect_gpu.py 'https://….trycloudflare.com#worker:…'
+# 2. in Colab: gpu/colab_worker.ipynb, Runtime → Run all; cell 3 prints a link
+# 3. on the machine with the backend: click the link and press Connect on the page
 ```
+
+The page starts the connection program as a subprocess of the backend (`POST /gpu/connection`, state in `GET /gpu/connection`, end with `DELETE`). The link never connects by itself: a connected notebook sees the whole backend, so press Connect only for your own notebook. After a restart of the backend, click the link again. Without the page, the same is done by `python scripts/connect_gpu.py 'https://….trycloudflare.com#worker:…'` in a second terminal.
 
 The home computer opens the connection: HTTPS to port 443 (WebSocket, the program chisel, downloaded automatically to `~/.cache/bachelor3d`). The Cloudflare quick tunnel runs on the notebook side. Before, cloudflared was started at home, and it needs the outgoing port 7844: on 22.12 the network blocked it, and after repeated attempts Cloudflare answered 429. The backend is no longer visible from the internet: only processes inside the notebook can reach it. After an interruption the connection restores itself, and the worker repeats its requests for about 5 minutes. If the notebook printed a new command, stop the old one and start the new one. Code: `gpu/tunnel.py`.
 
