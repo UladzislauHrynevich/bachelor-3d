@@ -23,7 +23,7 @@ from pathlib import Path
 
 import numpy as np
 
-from colmap_reference import feature_options
+from colmap_reference import extract_and_match
 from room_level import cam_matrix, find_up, point_normals, unit
 
 # SK: Čísla snímok videa b0c8b72a, na ktorých je daný nábytok
@@ -44,13 +44,7 @@ def step(mode, images, out, mask):
     out.mkdir(parents=True, exist_ok=True)
     db = out / "database.db"
     if mode == "match":
-        extraction, matching = feature_options(os.environ.get("FEATURES") or "sift")
-        reader = pycolmap.ImageReaderOptions()
-        if mask != "-":
-            reader.mask_path = mask
-        pycolmap.extract_features(db, images, camera_mode=pycolmap.CameraMode.SINGLE, reader_options=reader,
-                                  extraction_options=extraction)
-        pycolmap.match_exhaustive(db, matching_options=matching)
+        extract_and_match(os.environ.get("FEATURES") or "sift", db, images, None if mask == "-" else mask)
         return
     o = mapping_options(mode)
     sparse = out / f"sparse_{mode}"
