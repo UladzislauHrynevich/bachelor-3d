@@ -461,6 +461,7 @@ POST /processing-jobs/{job_id}/fail                         [W]  optional JSON {
 POST /processing-jobs/{job_id}/retry
 POST /processing-jobs/{job_id}/result                       [W]
 POST /processing-jobs/{job_id}/result/parts                 [W]
+GET  /gpu/connection   POST {"link"}   DELETE     connection to the GPU notebook, see integration.md
 GET  /processing-jobs/{job_id}              status; "error" with the reason of a failed job
 GET  /processing-jobs/{job_id}/result
 GET  /processing-jobs/{job_id}/report       places not registered by COLMAP, quality, cost
