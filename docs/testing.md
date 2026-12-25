@@ -12,6 +12,16 @@ The system `python` has no pytest, so the tests run only from `.venv`. The video
 
 `pytest.ini` limits collection to the `tests/` folder (otherwise pytest tries to import `gpu/smoke_test.py`, which needs torch).
 
+### On GitHub
+
+`.github/workflows/tests.yml` runs on every pull request and after every change of `main`:
+
+- the Python tests (Python 3.13, ffmpeg, pycolmap, OpenCV);
+- `alembic upgrade head` and `alembic check` on an empty PostgreSQL 16: the migrations run and match the models;
+- the viewer: `npm test` and the build.
+
+Not covered there: the training (no GPU), `test_train_options.py` (needs torch and gsplat) and the `chisel` tunnel test.
+
 Last run: **191 passed, 2 skipped** (2026-12-25; new: reason of a failed job, retry on the same machine). Before: **188 passed, 2 skipped** (2026-12-25; new: comparison of reconstructions). Before: **186 passed, 2 skipped** (2026-12-25; new: first view of the viewer). Before: **183 passed, 2 skipped** (2026-12-25; new: trimmed and portrait videos, extraction interrupted by a restart, images added after a job, start during the first extraction). Before: **177 passed, 2 skipped** (2026-12-25, after merging frame selection, report and quality tools; skipped: no torch and no chisel on that machine). Before: **104 passed** (2026-12-24, new `test_room.py`: scripts of the room, series V–Y). Before: **98 passed** (2026-12-24, with `test_result_parts.py`: upload of the archive in parts, `test_splits_expf.py`: image sets of series F, `test_bench_render.py`: rendering benchmark). Before: **89 passed** (2026-12-22; new: `test_image_storage.py`: file name with the original photo name, the `frames.json` test in `test_video_upload.py`). Before: **86 passed** (2026-12-16; new: `test_review_fixes.py`: fixes from the review, `test_eval_seeds.py`, `test_worker_pipeline.py`, plus tests of `scene.ply`/CORS and of downloading the scene). Before: **64 passed** (2026-12-15, clean venv from `requirements.txt`, without `.env`; Python 3.13, fastapi 0.168.1, sqlalchemy 2.0.59). Before: **64 passed** (2026-12-04, after adding `test_render_server.py`). Before: **52 passed** (2026-11-25, after `test_splits.py`). Before: **47 passed** (2026-11-25, Python 3.14, fastapi 0.141.1, sqlalchemy 2.0.54, pytest 9.1.1, Arch Linux).
 
 ## How the test environment is built

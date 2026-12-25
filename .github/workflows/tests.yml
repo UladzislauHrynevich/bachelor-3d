@@ -1,0 +1,73 @@
+# SK: Testy pri každom pull requeste a po zmene v main. Trénovanie na GPU sa tu nespúšťa.
+# EN: Tests on every pull request and after a change of main. The training on a GPU does not run here.
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# SK: nový commit v tom istom pull requeste zruší staršie spustenie
+# EN: a new commit in the same pull request cancels the older run
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: Backend and scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ci" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Install ffmpeg
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg
+      # SK: pycolmap, scipy a OpenCV potrebujú testy skriptov; torch a gsplat chýbajú, ich testy sa preskočia
+      # EN: tests of the scripts need pycolmap, scipy and OpenCV; without torch and gsplat their tests are skipped
+      - name: Install Python packages
+        run: pip install -r requirements.txt pycolmap==4.2.1 scipy opencv-python-headless
+      - name: Tests
+        run: python -m pytest -q -rs
+      # SK: testy používajú SQLite, preto sa migrácie skúšajú zvlášť na PostgreSQL
+      # EN: the tests use SQLite, so the migrations are tried separately on PostgreSQL
+      - name: Migrations match the models
+        env:
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+        run: |
+          alembic upgrade head
+          alembic check
+
+  viewer:
+    name: Viewer
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: viewer
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: viewer/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
