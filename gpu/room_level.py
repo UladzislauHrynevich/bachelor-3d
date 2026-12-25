@@ -144,10 +144,40 @@ def level_ply(src, dst, R):
     Path(dst).write_bytes(raw[:h] + A.tobytes())
 
 
+def viewer_pose(cam_from_world, R):
+    """SK: Póza viewera (x, y, z, yaw, pitch) pre kameru COLMAP 3×4 v scéne otočenej o R; náklon do strany sa vynechá.
+
+    EN: Viewer pose (x, y, z, yaw, pitch) of a 3×4 COLMAP camera in the scene rotated by R; the roll is left out.
+    """
+    flip = np.array([1, -1, -1])  # súbor → svet viewera, ako v render_server.py / file → viewer world, as in render_server.py
+    rot, t = cam_from_world[:, :3], cam_from_world[:, 3]
+    x, y, z = flip * (R @ (-rot.T @ t))
+    fx, fy, fz = flip * (R @ rot[2])
+    return [float(v) for v in (x, y, z, np.degrees(np.arctan2(-fx, -fz)), np.degrees(np.arcsin(np.clip(fy, -1, 1))))]
+
+
+def start_pose(sparse_dir, R):
+    """SK: Začiatočný pohľad viewera: skutočná kamera, ktorá vidí najviac bodov; prednosť majú takmer vodorovné pohľady.
+
+    EN: First view of the viewer: the real camera that sees the most points; nearly horizontal views come first.
+    """
+    import pycolmap
+
+    rec = pycolmap.Reconstruction(str(sparse_dir))
+    views = []
+    for image in rec.images.values():
+        if image.has_pose:
+            points = image.num_points3D
+            pose = viewer_pose(cam_matrix(image), R)
+            views.append((abs(pose[4]) <= 30, points() if callable(points) else points, pose))
+    return [round(v, 4) for v in max(views)[2]]
+
+
 if __name__ == "__main__":
     up, score = scene_up(sys.argv[1])
     print("UP", up.round(4), "score", round(score, 3))
     R = between(up, np.array([0, -1., 0]))
     level_ply(sys.argv[2], sys.argv[3], R)
     if len(sys.argv) > 4:  # x_vyrovnané = R @ x_colmap / x_levelled = R @ x_colmap
-        Path(sys.argv[4]).write_text(json.dumps({"levelled": True, "rotation": R.tolist(), "score": round(score, 3)}))
+        Path(sys.argv[4]).write_text(json.dumps({"levelled": True, "rotation": R.tolist(), "score": round(score, 3),
+                                                 "start_pose": start_pose(sys.argv[1], R)}))

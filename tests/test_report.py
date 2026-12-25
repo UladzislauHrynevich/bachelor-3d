@@ -39,9 +39,10 @@ def test_report_lists_places_missing_in_the_scene(api):  # noqa: F811
     # EN: f09 is registered only in the second, smaller model, so it is missing in the scene too
     job_id = finished_job(engine, root, {"colmap_run.json": COLMAP, "metrics.json": {
         "psnr_test": 25.5, "ssim_test": 0.9, "fog_share": 0.02,
-        "test_images": ["f00.jpg", "f08.jpg"], "train_images": [f"f{i:02d}.jpg" for i in (1, 2, 5, 6, 7)]}})
+        "test_images": ["f00.jpg", "f08.jpg"], "train_images": [f"f{i:02d}.jpg" for i in (1, 2, 5, 6, 7)]}, "scene_transform.json": {"levelled": True, "start_pose": [1, 2, 3, 90, 0]}})
     report = client.get(f"/processing-jobs/{job_id}/report").json()
     assert (report["registered_images"], report["input_images"], report["psnr"]) == (7, 10, 25.5)
+    assert report["start_pose"] == [1, 2, 3, 90, 0]
     assert report["gaps"] == [
         {"first": "f03.jpg", "last": "f04.jpg", "images": 2, "start_s": 3.0, "end_s": 4.0},
         {"first": "f09.jpg", "last": "f09.jpg", "images": 1, "start_s": 9.0, "end_s": 9.0},

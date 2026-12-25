@@ -1,5 +1,6 @@
 import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -40,3 +41,11 @@ app.include_router(projects_router)
 app.include_router(processing_router)
 app.include_router(videos_router)
 app.mount("/ui", StaticFiles(directory="frontend", html=True))
+
+# SK: zostavený viewer (cd viewer && npm run build) z rovnakej adresy ako API, preto netreba CORS ani druhý server;
+# kým nie je zostavený, /viewer/ vracia 404
+# EN: the built viewer (cd viewer && npm run build) from the same address as the API, so neither CORS nor a second
+# server is needed; until it is built, /viewer/ returns 404
+VIEWER_DIST = Path(__file__).resolve().parent.parent / "viewer" / "dist"
+VIEWER_DIST.mkdir(parents=True, exist_ok=True)
+app.mount("/viewer", StaticFiles(directory=VIEWER_DIST, html=True))

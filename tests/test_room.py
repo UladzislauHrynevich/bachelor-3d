@@ -5,6 +5,7 @@ EN: Scripts of the own room (series V–Y) without a GPU: list of runs, vertical
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -14,7 +15,7 @@ np = pytest.importorskip("numpy")
 # skripty v gpu/ sa importujú navzájom ako pri spustení / scripts in gpu/ import each other as when started
 sys.path.insert(0, str(Path(run_room.__file__).parent))
 
-from room_level import between, find_up, rotate, sh_basis, unit  # noqa: E402
+from room_level import between, find_up, rotate, sh_basis, start_pose, unit, viewer_pose  # noqa: E402
 
 FAKE_TRAIN = """
 import json, os, sys
@@ -128,3 +129,27 @@ def test_screen_mask():
     im[100:200, 60:200] = cv2.cvtColor(np.uint8([[[100, 150, 220]]]), cv2.COLOR_HSV2BGR)[0, 0]
     m = screen(im)
     assert m[100:200, 60:200].all() and not m[300:].any() and .1 < m.mean() < .2
+
+
+def test_viewer_pose_is_the_inverse_of_the_render_server():
+    from render_server import pose_to_viewmat
+
+    pose = [1.5, -0.7, 3.0, 40.0, -20.0]
+    # SK: scéna otočená o R: kamera COLMAP vidí pôvodné body, viewer otočené
+    # EN: the scene rotated by R: the COLMAP camera sees the original points, the viewer the rotated ones
+    R = between(np.array([0.2, -1, 0.1]), np.array([0, -1.0, 0]))
+    view = np.array(pose_to_viewmat(*pose))
+    view[:3, :3] = view[:3, :3] @ R
+    assert np.allclose(viewer_pose(view[:3], R), pose)
+
+
+def test_start_pose_prefers_a_level_view_with_many_points(monkeypatch):
+    def image(pitch, points, has_pose=True):
+        from render_server import pose_to_viewmat
+        matrix = np.array(pose_to_viewmat(points, 0, 0, 0, pitch))[:3]
+        return SimpleNamespace(has_pose=has_pose, num_points3D=points, cam_from_world=SimpleNamespace(matrix=lambda: matrix))
+
+    images = {1: image(-10, 50), 2: image(-80, 900), 3: image(5, 200), 4: image(0, 999, has_pose=False)}
+    monkeypatch.setitem(sys.modules, "pycolmap",
+                        SimpleNamespace(Reconstruction=lambda path: SimpleNamespace(images=images)))
+    assert start_pose("sparse", np.eye(3)) == pytest.approx([200, 0, 0, 0, 5])

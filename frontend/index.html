@@ -45,6 +45,7 @@
     font: inherit; border: 1px solid var(--accent); background: var(--accent);
     color: var(--accent-text); border-radius: 6px; padding: 6px 14px; cursor: pointer;
   }
+  a.button { padding: 8px 14px; border-radius: 6px; background: var(--accent); color: #fff; text-decoration: none; }
   button.secondary { background: transparent; color: var(--accent); }
   button:disabled { opacity: .45; cursor: not-allowed; }
   code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
@@ -183,7 +184,10 @@
         <dt>Finished</dt><dd id="job-finished"></dd>
       </dl>
       <div class="row" id="job-result" hidden>
+        <a id="job-viewer-link" class="button" href="#" target="_blank" rel="noopener" hidden>Open in viewer</a>
         <a id="job-result-link" href="#">Download result.zip</a>
+        <span id="job-viewer-hint" class="muted" hidden>To open the scene here, build the viewer once:
+          <code>cd viewer &amp;&amp; npm install &amp;&amp; npm run build</code>, then reload the page.</span>
       </div>
       <dl class="info" id="job-report" hidden></dl>
     </div>
@@ -303,6 +307,8 @@ function setProject(id) {
   $("frames-grid").replaceChildren();
   $("job-info").hidden = true;
   $("job-report").hidden = true;
+  $("job-viewer-link").hidden = true;
+  $("job-viewer-hint").hidden = true;
 
   if (!id) return;
   const lastVideo = store.get(`lastVideo:${id}`);
@@ -624,6 +630,17 @@ function gapText(gap) {
   return `${where} (frames: ${gap.images})`;
 }
 
+// SK: Scéna sa otvorí pri kamere natáčania, ak ju výsledok obsahuje.
+// EN: The scene opens at a filming camera if the result contains one.
+async function showViewerLink(jobId, pose, gen) {
+  const built = await fetch("/viewer/", { method: "HEAD" }).then((r) => r.ok, () => false);
+  if (gen !== generation) return;
+  const scene = `/processing-jobs/${encodeURIComponent(jobId)}/scene.ply`;
+  $("job-viewer-link").href = `/viewer/#scene=${scene}` + (pose ? `&pose=${pose.join(",")}` : "");
+  $("job-viewer-link").hidden = !built;
+  $("job-viewer-hint").hidden = built;
+}
+
 // SK: Správu majú len úlohy s rekonštrukciou; testovací worker nemá čo zobraziť.
 // EN: Only reconstruction jobs have a report; the test worker has nothing to show.
 async function showReport(jobId, gen) {
@@ -650,6 +667,7 @@ async function showReport(jobId, gen) {
     return [dt, dd];
   }));
   $("job-report").hidden = false;
+  showViewerLink(jobId, r.start_pose, gen);
 }
 
 async function pollJob(jobId, gen) {

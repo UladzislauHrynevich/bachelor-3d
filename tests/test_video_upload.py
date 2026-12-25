@@ -508,6 +508,9 @@ def test_ui_is_served(api):
     assert response.status_code == 200
     assert "text/html" in response.headers["content-type"]
     assert "Start processing" in response.text
+    # SK: priečinok zostavenia existuje vždy, nezostavený viewer vráti 404, nie 500
+    # EN: the build folder always exists, a viewer that is not built returns 404, not 500
+    assert client.head("/viewer/").status_code in (200, 404)
 
 
 # ------------------------------------------------------------------ videá z telefónu / phone videos

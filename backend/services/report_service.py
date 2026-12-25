@@ -85,4 +85,5 @@ def build_report(project_directory: Path, archive_path: Path,
         "peak_vram_mb": metrics.get("peak_vram_mb"),
         "strategy": metrics.get("strategy"),
         "levelled": transform.get("levelled", False),
+        "start_pose": transform.get("start_pose"),
     }

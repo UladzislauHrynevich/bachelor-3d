@@ -1,7 +1,7 @@
 // SK: Samokontrola ply.ts: v pamäti vytvorí malý PLY, oreže ho a výsledok znova načíta.
 // EN: Self-check for ply.ts: build a tiny PLY in memory, crop it, parse the result back.
 import assert from "node:assert/strict";
-import { parsePly, filterPly, bounds } from "./ply.ts";
+import { parsePly, filterPly, bounds, coreBounds } from "./ply.ts";
 
 function makePly(pts: [number, number, number, number][]): ArrayBuffer {
   const h = new TextEncoder().encode(
@@ -26,4 +26,11 @@ assert.deepEqual(bounds(back), { min: [0, 0, 0], max: [1, 1, 1] });
 
 assert.equal(filterPly(ply, { min: [-1, -1, -1], max: [9, 9, 9], minOpacity: 0.5 }).kept, 2);
 assert.throws(() => parsePly(new TextEncoder().encode("ply\nformat ascii 1.0\nend_header\n").buffer as ArrayBuffer));
+
+// SK: jeden vzdialený splat zväčší hranice, ale nie začiatočný pohľad / EN: one far splat grows the bounds, not the first view
+const cloud = Array.from({ length: 100 }, (_, i): [number, number, number, number] => [i, i / 10, -i, 2]);
+const far = parsePly(makePly([...cloud, [5000, 5000, 5000, 2]]));
+assert.equal(bounds(far).max[0], 5000);
+assert.deepEqual([coreBounds(far).min[0], coreBounds(far).max[0], coreBounds(far).max[2]], [2, 98, -1]);
+assert.deepEqual(coreBounds(ply), bounds(ply)); // malý súbor: nič sa neodreže / a small file: nothing is cut
 console.log("ply.ts: ok");
