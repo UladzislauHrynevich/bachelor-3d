@@ -4,12 +4,18 @@ Parametre: jedna spoločná kamera pre všetky snímky (CameraMode.SINGLE), osta
 Výstup v <out_dir>: database.db, sparse/<i>/ (modely), colmap_run.json (verzie, časy, štatistiky).
 
 FEATURES (premenná prostredia): „sift“ (predvolené, všetky doterajšie série) alebo „aliked“, naučené príznaky ALIKED
-s párovaním LightGlue. Dokumentácia COLMAP ich odporúča pri málo textúrovaných scénach. Modely si pycolmap stiahne pri
-prvom spustení, treba internet; s databázou SIFT sa nedajú kombinovať.
+s párovaním LightGlue. Dokumentácia COLMAP ich odporúča pri málo textúrovaných scénach. Balíky pycolmap z PyPI sú
+zostavené bez ONNX a ALIKED nevedia, preto príznaky a párovanie robí program colmap 4.2.1 z conda-forge (premenná
+COLMAP_BIN, predvolene „colmap“) a rekonštrukciu pycolmap. Modely sa stiahnu pri prvom spustení, treba internet;
+s databázou SIFT sa nedajú kombinovať.
 
 Použitie:
     pip install pycolmap
     python gpu/colmap_reference.py <images_dir> <out_dir> [num_threads]
+
+    # aliked, NVIDIA GPU
+    CONDA_OVERRIDE_CUDA=12.9 micromamba create -p <env> -c conda-forge "colmap=4.2.1=cuda_129lgpl*" "onnxruntime-cpp=*=*cuda*"
+    FEATURES=aliked COLMAP_BIN=<env>/bin/colmap python gpu/colmap_reference.py <images_dir> <out_dir>
 
 EN: Reference COLMAP reconstruction (pycolmap): SIFT -> exhaustive matching -> incremental mapping.
 
@@ -17,12 +23,16 @@ Parameters: one shared camera for all images (CameraMode.SINGLE), everything els
 <out_dir>: database.db, sparse/<i>/ (models), colmap_run.json (versions, times, statistics).
 
 FEATURES (environment variable): "sift" (default, all series so far) or "aliked", the learned ALIKED features matched
-with LightGlue. The COLMAP documentation recommends them for scenes with little texture. pycolmap downloads the
-models on the first run, which needs internet access; they cannot be combined with a SIFT database.
+with LightGlue. The COLMAP documentation recommends them for scenes with little texture. The pycolmap packages on
+PyPI are built without ONNX and cannot run ALIKED, so the colmap 4.2.1 program from conda-forge (variable COLMAP_BIN,
+"colmap" by default) does the features and matching, and pycolmap does the reconstruction. The models are downloaded
+on the first run, which needs internet access; they cannot be combined with a SIFT database.
 """
 import json
 import os
 import platform
+import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -36,16 +46,47 @@ def timed(fn, *args, **kwargs):
     return result, round(time.perf_counter() - t0, 1)
 
 
-def feature_options(name, num_threads=-1):
-    """Nastavenia príznakov a párovania, ktoré k sebe patria. / Feature and matching settings that belong together."""
-    extraction = pycolmap.FeatureExtractionOptions(num_threads=num_threads)
-    matching = pycolmap.FeatureMatchingOptions()
-    if name == "aliked":
-        extraction.type = pycolmap.FeatureExtractorType.ALIKED_N16ROT
-        matching.type = pycolmap.FeatureMatcherType.ALIKED_LIGHTGLUE
-    elif name != "sift":
-        raise ValueError(f"FEATURES: sift alebo aliked, nie {name}")
-    return extraction, matching
+def colmap_program():
+    """Program colmap s ALIKED: cesta a riadok s verziou. / The colmap program with ALIKED: path and version line."""
+    name = os.environ.get("COLMAP_BIN") or "colmap"
+    path = shutil.which(name)
+    if path is None:
+        raise RuntimeError(f"FEATURES=aliked potrebuje colmap 4.2.1 z conda-forge, program „{name}“ sa nenašiel (COLMAP_BIN)")
+    text = subprocess.run([path, "help"], capture_output=True, text=True).stdout
+    return path, next((line for line in text.splitlines() if line.startswith("COLMAP ")), "")
+
+
+def aliked_commands(program, database, image_dir, mask_dir=None, num_threads=-1, use_gpu=True):
+    """Príkazy pre príznaky a párovanie. / Commands for the features and the matching."""
+    gpu = str(int(use_gpu))
+    extract = [program, "feature_extractor", "--database_path", str(database), "--image_path", str(image_dir),
+               "--ImageReader.single_camera", "1", "--FeatureExtraction.type", "ALIKED_N16ROT",
+               "--FeatureExtraction.use_gpu", gpu, "--FeatureExtraction.num_threads", str(num_threads)]
+    if mask_dir:
+        extract += ["--ImageReader.mask_path", str(mask_dir)]
+    match = [program, "exhaustive_matcher", "--database_path", str(database),
+             "--FeatureMatching.type", "ALIKED_LIGHTGLUE", "--FeatureMatching.use_gpu", gpu]
+    return extract, match
+
+
+def extract_and_match(features, database, image_dir, mask_dir=None, num_threads=-1):
+    """SK: Zapíše príznaky a páry do databázy, vráti časy a použité nastavenia.
+
+    EN: Writes the features and matches to the database, returns the times and the settings used."""
+    if features == "aliked":
+        program, version = colmap_program()
+        commands = aliked_commands(program, database, image_dir, mask_dir, num_threads, "without GPU" not in version)
+        times = [timed(subprocess.run, command, check=True)[1] for command in commands]
+        return *times, {"program": version, "commands": [command[1:] for command in commands]}
+    if features != "sift":
+        raise ValueError(f"FEATURES: sift alebo aliked, nie {features}")
+    extraction, reader = pycolmap.FeatureExtractionOptions(num_threads=num_threads), pycolmap.ImageReaderOptions()
+    if mask_dir:
+        reader.mask_path = str(mask_dir)
+    _, t_extract = timed(pycolmap.extract_features, database, image_dir, camera_mode=pycolmap.CameraMode.SINGLE,
+                         reader_options=reader, extraction_options=extraction)
+    _, t_match = timed(pycolmap.match_exhaustive, database, matching_options=pycolmap.FeatureMatchingOptions())
+    return t_extract, t_match, extraction.todict()
 
 
 def main(image_dir: Path, out_dir: Path, num_threads: int = -1):
@@ -59,11 +100,7 @@ def main(image_dir: Path, out_dir: Path, num_threads: int = -1):
     # SK: počet vlákien neovplyvňuje výsledok, iba rýchlosť a RAM (12 vlákien x plné rozlíšenie ~10 GB)
     # EN: the number of threads does not affect the result, only speed and RAM (12 threads x full resolution ~10 GB)
     features = os.environ.get("FEATURES") or "sift"
-    extraction, matching = feature_options(features, num_threads)
-    _, t_extract = timed(pycolmap.extract_features, database, image_dir,
-                         camera_mode=pycolmap.CameraMode.SINGLE,
-                         extraction_options=extraction)
-    _, t_match = timed(pycolmap.match_exhaustive, database, matching_options=matching)
+    t_extract, t_match, extraction = extract_and_match(features, database, image_dir, num_threads=num_threads)
     models, t_map = timed(pycolmap.incremental_mapping, database, image_dir, sparse)
 
     stats = []
@@ -90,7 +127,7 @@ def main(image_dir: Path, out_dir: Path, num_threads: int = -1):
         "camera_mode": "SINGLE",
         "features": features,
         "other_parameters": "defaults",
-        "extraction_options": extraction.todict(),
+        "extraction_options": extraction,
         "time_s": {"extract": t_extract, "match": t_match, "map": t_map,
                    "total": round(t_extract + t_match + t_map, 1)},
         "num_models": len(models),
