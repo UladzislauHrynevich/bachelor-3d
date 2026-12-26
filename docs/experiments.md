@@ -69,6 +69,20 @@ Kaggle, Tesla T4, PyTorch 2.11.0+cu130, gsplat 1.5.3, pycolmap 4.2.1. The first 
 
    Instead of `-` the folder `sparse/0` can be given; then the plot of PSNR along the camera path is made too. Runs of series D, F and G share one N, so read their `metrics.json` directly.
 
+### Time of the pair matching
+
+Exhaustive matching compares every pair of images, and COLMAP then checks each pair with RANSAC on the processor. A pair that does not see the same place uses up all 10,000 trials. A free Colab notebook has two processor cores, so with 300 images this check can take longer than the training. `MATCH_TRIALS` limits the trials.
+
+Measured on 2026-12-26 on South Building: 128 images, 8128 pairs, the matches stored in the database of the dataset, 4 processor threads, pycolmap 4.2.1. Only the check and the reconstruction were run, not the matching on a GPU.
+
+| Trials | Check of the pairs | Accepted pairs | Cameras | Camera positions compared with the first run |
+|---|---|---|---|---|
+| 10,000 | 67.3 s | 1887 | 128 | |
+| 10,000, repeated | 67.3 s | 1890 | 128 | median 0.005 %, at most 0.027 % |
+| 1000 | 15.2 s | 1834 | 128 | median 0.006 %, at most 0.028 % |
+
+The differences of the positions are given relative to the radius of the camera path. With 1000 trials they are as large as between two runs with the default. This is one scene with rich texture; the room has fewer matches per pair and was not measured, so the default stays at 10,000.
+
 ## Own room
 
 The input is a private video, so the numbers cannot be repeated by others, but the procedure works with any scene. `gpu/room_masks.py` makes masks of the screens, `gpu/room_poses.py` the camera poses, `gpu/run_room.py` runs series V to Y; each script starts with its usage. The scripts are rewritten from the Kaggle notebooks and have not run on a GPU in this form.

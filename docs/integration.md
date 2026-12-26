@@ -118,6 +118,7 @@ BACKEND_URL=<address> WORKER_TOKEN=<string> WORKER_PIPELINE=3dgs python -m backe
 | `DENSIFY`, `OPACITY_REG`, `SCALE_REG` | worker | densification method `default` / `mcmc` and regularizers, described in `gpu/train_3dgs.py`; not yet tested on a GPU |
 | `FEATURES` | worker | `sift` (default) or `aliked` for low-texture scenes; `aliked` needs the `colmap` 4.2.1 program from conda-forge, because the PyPI packages are built without ONNX (see `gpu/colmap_reference.py`); checked on a CPU only |
 | `COLMAP_BIN` | worker | path to that program, `colmap` by default; used only with `FEATURES=aliked` |
+| `MATCH_TRIALS` | worker | empty: 10000 RANSAC trials for the check of an image pair, as in COLMAP and in all series; `1000` made the check 4.4 times faster on South Building with the same 128 cameras (`docs/experiments.md`), not tested on the room |
 | `LEVEL_SCENE` | worker | `1`: the finished scene is rotated upright, the rotation is stored in `scene_transform.json` |
 
 The ready notebook for Colab is `gpu/colab_worker.ipynb`. The worker sends the archive in parts of 50 MB (`POST /processing-jobs/{id}/result/parts`): after an interruption only one part is repeated.
