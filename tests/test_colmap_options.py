@@ -67,3 +67,5 @@ def test_sift_reconstruction_of_a_textured_corner(tmp_path, monkeypatch):
     run = json.loads((tmp_path / "out" / "colmap_run.json").read_text())
     assert run["features"] == "sift"
     assert run["models"][0]["registered_images"] == 8 and run["unregistered_images"] == []
+    # všetky snímky vidia ten istý kút / all images see the same corner
+    assert run["models"][0]["neighbours"] == {f"{i}.png": 7 for i in range(8)}

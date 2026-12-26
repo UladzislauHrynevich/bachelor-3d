@@ -364,7 +364,7 @@ def list_reports(db: Session = Depends(get_db)):
             continue
         if report["registered_images"] is None:
             continue
-        del report["gaps"]
+        del report["gaps"], report["few_images"]
         rows.append({**row, **report})
     return rows
 
