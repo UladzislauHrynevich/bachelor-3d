@@ -49,6 +49,23 @@ def test_report_lists_places_missing_in_the_scene(api):  # noqa: F811
     ]
 
 
+def test_report_lists_places_seen_by_few_images(api):  # noqa: F811
+    client, engine, root = api
+    used = [f"f{i:02d}.jpg" for i in (0, 1, 2, 5, 6, 7, 8)]
+    # SK: f03 a f04 v scéne chýbajú, preto f02 a f05 tvoria jeden úsek; 5 susedov už stačí (f07)
+    # EN: f03 and f04 are missing in the scene, so f02 and f05 form one run; 5 neighbours are enough (f07)
+    counts = dict(zip(used, (9, 9, 4, 0, 9, 5, 1)))
+    model = {**COLMAP["models"][0], "neighbours": counts}
+    job_id = finished_job(engine, root, {"colmap_run.json": {**COLMAP, "models": [model]}, "metrics.json": {"train_images": used}})
+    assert client.get(f"/processing-jobs/{job_id}/report").json()["few_images"] == [
+        {"first": "f02.jpg", "last": "f05.jpg", "images": 2, "start_s": 2.0, "end_s": 5.0},
+        {"first": "f08.jpg", "last": "f08.jpg", "images": 1, "start_s": 8.0, "end_s": 8.0},
+    ]
+    older = finished_job(engine, root, {"colmap_run.json": COLMAP, "metrics.json": {"train_images": used}})
+    assert client.get(f"/processing-jobs/{older}/report").json()["few_images"] is None
+    assert "few_images" not in client.get("/reports").json()[0]
+
+
 def test_report_of_the_test_pipeline_is_empty_but_valid(api):  # noqa: F811
     client, engine, root = api
     job_id = finished_job(engine, root, {"metadata.json": {}})
