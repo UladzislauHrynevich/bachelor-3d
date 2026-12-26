@@ -111,6 +111,7 @@ Needs `numpy` and `opencv-python-headless`; without numpy the whole file is skip
 
 ### `tests/test_report.py`: reconstruction report (`GET /processing-jobs/{id}/report`)
 - Unregistered frames are grouped into video segments with times; the test worker's archive does not break the report; images added after the job started are not reported as missing.
+- Images whose place is seen by fewer than 5 other images are reported separately; an older archive without these counts gives `null`.
 - `GET /reports`: order, test worker left out, damaged archive, the same `evaluation_id` only for the same test images and resolution.
 
 ### `tests/test_geometry.py`, `tests/test_train_options.py`, `tests/test_colmap_options.py`: the `gpu/` scripts

@@ -481,7 +481,7 @@ GET  /models/{model_id}/{filename}              one of them
 GET  /gpu/connection   POST {"link"}   DELETE     connection to the GPU notebook, see integration.md
 GET  /processing-jobs/{job_id}              status; "error" with the reason of a failed job
 GET  /processing-jobs/{job_id}/result
-GET  /processing-jobs/{job_id}/report       places not registered by COLMAP, quality, cost
+GET  /processing-jobs/{job_id}/report       places not registered by COLMAP or seen by few images, quality, cost
 GET  /processing-jobs/{job_id}/scene.ply
 GET  /reports                               reports of all finished reconstructions
 ```

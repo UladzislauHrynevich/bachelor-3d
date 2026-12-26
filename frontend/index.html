@@ -742,7 +742,7 @@ function fmtMinutes(seconds) {
 
 function gapText(gap) {
   const where = gap.start_s == null ? `${gap.first} … ${gap.last}`
-    : `${fmtVideoTime(gap.start_s)}–${fmtVideoTime(gap.end_s)}`;
+    : [...new Set([gap.start_s, gap.end_s].map(fmtVideoTime))].join("–");
   return `${where} (frames: ${gap.images})`;
 }
 
@@ -770,6 +770,7 @@ async function showReport(jobId, gen) {
   const rows = [
     ["Cameras", `${r.registered_images} of ${r.input_images}`],
     ["Not in the scene", r.gaps.length ? r.gaps.map(gapText).join(", ") + ". Film these places again." : "—"],
+    ...(r.few_images?.length ? [["Seen by few frames", r.few_images.map(gapText).join(", ") + ". Film more of these places."]] : []),
     ["PSNR / SSIM", `${fmtNumber(r.psnr)} dB / ${fmtNumber(r.ssim, 3)}`],
     ["Fog in front of points", r.fog_share == null ? "—" : `${fmtNumber(r.fog_share * 100, 1)} %`],
     ["Gaussians", r.gaussians == null ? "—" : r.gaussians.toLocaleString()],

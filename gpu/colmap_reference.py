@@ -35,9 +35,12 @@ import shutil
 import subprocess
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 
 import pycolmap
+
+MIN_SHARED = 30  # ako v coverage.py / as in coverage.py
 
 
 def timed(fn, *args, **kwargs):
@@ -89,6 +92,19 @@ def extract_and_match(features, database, image_dir, mask_dir=None, num_threads=
     return t_extract, t_match, extraction.todict()
 
 
+def scene_neighbours(rec):
+    """SK: Koľko iných snímok vidí to isté miesto (aspoň MIN_SHARED spoločných bodov): názov snímky -> počet.
+
+    EN: How many other images see the same place (at least MIN_SHARED points in common): image name -> count."""
+    shared = {image_id: Counter() for image_id in rec.images}
+    for point in rec.points3D.values():
+        seen_by = {element.image_id for element in point.track.elements}
+        for image_id in seen_by:
+            shared[image_id].update(seen_by)
+    return {rec.images[i].name: sum(count >= MIN_SHARED for other, count in c.items() if other != i)
+            for i, c in sorted(shared.items(), key=lambda item: rec.images[item[0]].name)}
+
+
 def main(image_dir: Path, out_dir: Path, num_threads: int = -1):
     out_dir.mkdir(parents=True, exist_ok=True)
     database = out_dir / "database.db"
@@ -115,6 +131,7 @@ def main(image_dir: Path, out_dir: Path, num_threads: int = -1):
             "points3D": rec.num_points3D(),
             "mean_reprojection_error_px": round(rec.compute_mean_reprojection_error(), 4),
             "cameras": len(rec.cameras),
+            "neighbours": scene_neighbours(rec),
         })
         print(rec.summary())
 
@@ -135,7 +152,10 @@ def main(image_dir: Path, out_dir: Path, num_threads: int = -1):
         "unregistered_images": sorted(set(images) - registered),
     }
     (out_dir / "colmap_run.json").write_text(json.dumps(result, indent=2, default=str))
-    print(json.dumps(result, indent=2, default=str))
+    # SK: počty susedov sú len v súbore, v logu by mali stovky riadkov
+    # EN: the neighbour counts are only in the file, they would take hundreds of lines in the log
+    models_log = [{key: value for key, value in model.items() if key != "neighbours"} for model in stats]
+    print(json.dumps({**result, "models": models_log}, indent=2, default=str))
     assert models, "COLMAP nevytvoril žiadny model"
 
 
