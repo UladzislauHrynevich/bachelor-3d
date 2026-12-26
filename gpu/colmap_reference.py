@@ -9,6 +9,10 @@ zostavené bez ONNX a ALIKED nevedia, preto príznaky a párovanie robí program
 COLMAP_BIN, predvolene „colmap“) a rekonštrukciu pycolmap. Modely sa stiahnu pri prvom spustení, treba internet;
 s databázou SIFT sa nedajú kombinovať.
 
+MATCH_TRIALS (premenná prostredia): najviac pokusov RANSAC pri overení jedného páru snímok, predvolene 10000 ako
+v COLMAP. Páry, ktoré nevidia to isté miesto, minú všetky pokusy, a overenie beží na procesore. Menej pokusov skráti
+párovanie, ale stratí niekoľko párov na hranici prijatia. Série v práci bežali s predvolenou hodnotou.
+
 Použitie:
     pip install pycolmap
     python gpu/colmap_reference.py <images_dir> <out_dir> [num_threads]
@@ -27,6 +31,10 @@ with LightGlue. The COLMAP documentation recommends them for scenes with little 
 PyPI are built without ONNX and cannot run ALIKED, so the colmap 4.2.1 program from conda-forge (variable COLMAP_BIN,
 "colmap" by default) does the features and matching, and pycolmap does the reconstruction. The models are downloaded
 on the first run, which needs internet access; they cannot be combined with a SIFT database.
+
+MATCH_TRIALS (environment variable): the most RANSAC trials for the check of one image pair, 10000 by default as in
+COLMAP. Pairs that do not see the same place use up all trials, and the check runs on the processor. Fewer trials
+shorten the matching but lose a few pairs at the edge of acceptance. The series in the thesis used the default.
 """
 import json
 import os
@@ -88,8 +96,12 @@ def extract_and_match(features, database, image_dir, mask_dir=None, num_threads=
         reader.mask_path = str(mask_dir)
     _, t_extract = timed(pycolmap.extract_features, database, image_dir, camera_mode=pycolmap.CameraMode.SINGLE,
                          reader_options=reader, extraction_options=extraction)
-    _, t_match = timed(pycolmap.match_exhaustive, database, matching_options=pycolmap.FeatureMatchingOptions())
-    return t_extract, t_match, extraction.todict()
+    verification = pycolmap.TwoViewGeometryOptions()
+    if os.environ.get("MATCH_TRIALS"):
+        verification.ransac.max_num_trials = int(os.environ["MATCH_TRIALS"])
+    _, t_match = timed(pycolmap.match_exhaustive, database, matching_options=pycolmap.FeatureMatchingOptions(),
+                       verification_options=verification)
+    return t_extract, t_match, {**extraction.todict(), "match_trials": verification.ransac.max_num_trials}
 
 
 def scene_neighbours(rec):
@@ -144,6 +156,7 @@ def main(image_dir: Path, out_dir: Path, num_threads: int = -1):
         "camera_mode": "SINGLE",
         "features": features,
         "other_parameters": "defaults",
+        "match_trials": extraction.pop("match_trials", None),
         "extraction_options": extraction,
         "time_s": {"extract": t_extract, "match": t_match, "map": t_map,
                    "total": round(t_extract + t_match + t_map, 1)},

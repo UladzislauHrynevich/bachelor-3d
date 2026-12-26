@@ -72,7 +72,10 @@ def run_command(command: list[str], log_path: Path, env: dict | None = None) -> 
     log_path.parent.mkdir(parents=True, exist_ok=True)
     print("Running:", " ".join(map(str, command)), flush=True)
     tail = deque(maxlen=40)
-    with log_path.open("w", encoding="utf-8") as log:
+    # SK: log aj výstup skriptu po riadkoch, aby bol postup viditeľný počas behu, nielen po ňom
+    # EN: the log and the script's output line by line, so that the progress is visible during the run, not only after it
+    env = {**(os.environ if env is None else env), "PYTHONUNBUFFERED": "1"}
+    with log_path.open("w", encoding="utf-8", buffering=1) as log:
         process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                    text=True, env=env)
         for line in process.stdout:

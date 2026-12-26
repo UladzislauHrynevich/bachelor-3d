@@ -38,9 +38,11 @@ def test_missing_program_and_unknown_features_are_reported(tmp_path, monkeypatch
         colmap_reference.extract_and_match("orb", tmp_path / "database.db", "images")
 
 
-def test_sift_reconstruction_of_a_textured_corner(tmp_path, monkeypatch):
+@pytest.mark.parametrize("trials", [None, 1000])
+def test_sift_reconstruction_of_a_textured_corner(tmp_path, monkeypatch, trials):
     cv2 = pytest.importorskip("cv2")
     monkeypatch.delenv("FEATURES", raising=False)
+    monkeypatch.setenv("MATCH_TRIALS", str(trials or ""))
     rng = np.random.default_rng(0)
     images = tmp_path / "images"
     images.mkdir()
@@ -66,6 +68,7 @@ def test_sift_reconstruction_of_a_textured_corner(tmp_path, monkeypatch):
     colmap_reference.main(images, tmp_path / "out", 2)
     run = json.loads((tmp_path / "out" / "colmap_run.json").read_text())
     assert run["features"] == "sift"
+    assert run["match_trials"] == (trials or 10000)
     assert run["models"][0]["registered_images"] == 8 and run["unregistered_images"] == []
     # všetky snímky vidia ten istý kút / all images see the same corner
     assert run["models"][0]["neighbours"] == {f"{i}.png": 7 for i in range(8)}

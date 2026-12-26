@@ -50,6 +50,12 @@ The scene is downloaded with `fetch` and then takes the same path as a file from
 
 `/ui/models.html` lists trained 3DGS scenes that are already on the disk, for example downloaded from Kaggle, and opens them in the viewer. It searches the home folder (up to 8 levels, without hidden folders) for `.ply` files and for `.ply` files inside `.zip` archives; ordinary point clouds are recognised by the header and left out. Other folders: `MODELS_DIRS=/data/models:/mnt/disk` in `.env` (instead of the home folder). Results of jobs are opened from `/ui/compare.html`.
 
+## Waiting jobs
+
+A worker takes the oldest waiting job. For a waiting job `GET /processing-jobs/{job_id}` returns `queue`: `older_pending` (waiting jobs created earlier) and `processing` (jobs a worker has taken); for other states it is `null`. The upload page shows both next to "Waiting for a worker". A job of a stopped notebook stays among the processed ones, but it does not block the queue.
+
+The worker writes the output of COLMAP and of the training to `logs/` in the folder of the job line by line, so the progress can be followed during the run.
+
 ## Failed jobs
 
 The worker sends the reason of a failure: the exception, or for a failed step (COLMAP, training) the exit code and the last 40 lines of its output. The backend keeps the last 4000 characters in `storage/projects/<project>/logs/<job>.error.txt` and returns them as `error` in `GET /processing-jobs/{job_id}`. The upload page shows them with a **Retry** button; a retry deletes the reason and the old result. A repeated job starts in an empty folder on the worker, so COLMAP and the training run again.
@@ -112,6 +118,7 @@ BACKEND_URL=<address> WORKER_TOKEN=<string> WORKER_PIPELINE=3dgs python -m backe
 | `DENSIFY`, `OPACITY_REG`, `SCALE_REG` | worker | densification method `default` / `mcmc` and regularizers, described in `gpu/train_3dgs.py`; not yet tested on a GPU |
 | `FEATURES` | worker | `sift` (default) or `aliked` for low-texture scenes; `aliked` needs the `colmap` 4.2.1 program from conda-forge, because the PyPI packages are built without ONNX (see `gpu/colmap_reference.py`); checked on a CPU only |
 | `COLMAP_BIN` | worker | path to that program, `colmap` by default; used only with `FEATURES=aliked` |
+| `MATCH_TRIALS` | worker | empty: 10000 RANSAC trials for the check of an image pair, as in COLMAP and in all series; `1000` made the check 4.4 times faster on South Building with the same 128 cameras (`docs/experiments.md`), not tested on the room |
 | `LEVEL_SCENE` | worker | `1`: the finished scene is rotated upright, the rotation is stored in `scene_transform.json` |
 
 The ready notebook for Colab is `gpu/colab_worker.ipynb`. The worker sends the archive in parts of 50 MB (`POST /processing-jobs/{id}/result/parts`): after an interruption only one part is repeated.

@@ -3,6 +3,8 @@
 EN: Worker pipeline without a GPU: the two GPU steps are replaced by fakes that write what the real scripts write.
 """
 import json
+import os
+import sys
 import zipfile
 from pathlib import Path
 
@@ -121,6 +123,23 @@ def test_run_command_raises_on_failure(tmp_path):
     with pytest.raises(subprocess.CalledProcessError):
         pipeline.run_command([sys.executable, "-c", "print('boom'); raise SystemExit(3)"], tmp_path / "x.log")
     assert (tmp_path / "x.log").read_text() == "boom\n"
+
+
+@pytest.mark.parametrize("env", [None, dict(os.environ)])
+def test_log_is_readable_while_the_command_runs(tmp_path, env):
+    # SK: príkaz sa skončí úspešne, len ak v logu nájde vlastný prvý riadok ešte počas behu
+    # EN: the command succeeds only if it finds its own first line in the log while it is still running
+    script = tmp_path / "step.py"
+    script.write_text(
+        "import pathlib, sys, time\n"
+        "print('matching started')\n"
+        "end = time.time() + 5\n"
+        "while 'matching started' not in pathlib.Path(sys.argv[1]).read_text():\n"
+        "    if time.time() > end: raise SystemExit('the log is empty')\n"
+        "    time.sleep(0.05)\n"
+    )
+    log = tmp_path / "x.log"
+    pipeline.run_command([sys.executable, str(script), str(log)], log, env=env)
 
 
 def test_worker_reports_the_end_of_the_output_of_a_failed_step(tmp_path):
