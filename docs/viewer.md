@@ -63,6 +63,7 @@ Build a browser tool that, without installation and without a CUDA GPU, can:
 | `src/route.ts`, `src/route.test.ts` | Filming route: pose by time, sideways shift, distance to the nearest filming camera; self-check |
 | `src/session.ts`, `src/overlay.ts`, `src/session.test.ts` | Shared viewing: exchange of cameras and markers, drawing them over the frame; self-check |
 | `src/avatar.ts`, `src/look.ts`, `src/look.test.ts` | Avatar from the name, mouse sensitivity; self-check |
+| `src/download.ts`, `src/download.test.ts` | Downloading a scene with progress; self-check |
 | `src/touch.ts`, `src/link.ts`, `src/touch.test.ts` | Touch control and double tap, parameters of the page address; self-check |
 | `src/tilt.ts`, `src/tilt.test.ts` | Horizon levelling; self-check |
 
@@ -239,7 +240,7 @@ SH coefficients: `f_dc` + `f_rest` (stored by channel in INRIA files, `[N, 3, K�
 
 ### Server mode in the viewer (16.12.2026)
 
-In the rendering panel choose the server mode (gsplat) and enter the URL and token printed by `render_server.py`, or open the link printed by the server: `#render=<url>&token=<token>` (the browser does not send the part after `#` to the host of the page; `?render=…&token=…` works too), optionally with `&pose=x,y,z,yaw,pitch`. The viewer sends the current pose, keeps several requests in flight and always asks for the newest pose (those in between are skipped). A frame that arrives after a newer one is not drawn. The frame size is a share of the window (100/75/50/25 %, 50 % by default) within 1920×1080 with the aspect ratio kept; the JPEG quality is set by a slider. After an error the next attempt comes no sooner than after 1 s. The HUD shows frames/s, RTT, network, GPU time and input → frame. Code: `src/remote.ts` (test `src/remote.test.ts`).
+In the rendering panel choose the server mode (gsplat) and enter the URL and token printed by `render_server.py`, or open the link printed by the server: `#render=<url>&token=<token>` (the browser does not send the part after `#` to the host of the page; `?render=…&token=…` works too), optionally with `&pose=x,y,z,yaw,pitch`. The viewer sends the current pose, keeps several requests in flight and always asks for the newest pose (those in between are skipped). A frame that arrives after a newer one is not drawn. The frame size is a share of the window (100/75/50/25 %, 50 % by default) within 1920×1080 with the aspect ratio kept; on a phone it is a share of the physical pixels of the screen, because a phone window is only about 400 CSS pixels wide; the JPEG quality is set by a slider. After an error the next attempt comes no sooner than after 1 s. The HUD shows frames/s, RTT, network, GPU time and input → frame. Code: `src/remote.ts` (test `src/remote.test.ts`).
 
 **How many requests at once (24.12.2026).** With one request the frame rate cannot exceed 1 / RTT. The list of requests in flight (or `?inflight=1…10|auto`) is on automatic by default. The viewer starts with one request and adds one at a time while the RTT stays near its minimum. When the RTT grows, the bottleneck is already the link or the GPU and extra requests only wait in a queue, so their number is reduced. For comparisons in the thesis the number can be fixed; it is written to the CSV (`in_flight`).
 
@@ -298,8 +299,8 @@ Checked on 2026-12-25 in headless Chromium with a real `--session-only` server a
 
 `.github/workflows/viewer-pages.yml` publishes the viewer on GitHub Pages: https://uladzislauhrynevich.github.io/bachelor-3d/ (to be enabled once: Settings → Pages → Source: GitHub Actions). The page contains only the program, no scenes. A scene can be opened in two ways: with the link of the rendering server (the model stays in the GPU session, only frames leave it; whoever knows the link sees the scene while the server runs) or by choosing a file on the device itself (the file is not sent anywhere).
 
-On a narrow screen a menu button opens the panel. One finger rotates, two fingers move: spread them to go forward, drag them together to go sideways and up/down.
+On a narrow screen a menu button opens the panel. One finger rotates, two fingers move: spread them to go forward, drag them together to go sideways and up/down. The status (download progress, errors) is also shown over the scene, because the panel is closed.
 
-**Not verified:** a real phone; a Pixel 7 emulation in headless Chromium with fake rendering was checked.
+**Not verified:** a real phone. Checked only in headless Chromium with the sizes and touch input of a Pixel 7 (portrait and landscape) and an iPhone 14, on a synthetic scene and with fake rendering: look, move, menu, turning the phone, download progress, a missing scene, frame size. This says nothing about the memory, the speed or Safari of a real phone.
 
 Connection with the backend (`?scene=`, `--job`): [integration.md](integration.md).

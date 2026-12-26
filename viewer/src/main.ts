@@ -3,10 +3,11 @@ import { SparkRenderer, SplatMesh } from "@sparkjsdev/spark";
 import { parsePly, filterPly, bounds, coreBounds, type Ply, type Filter } from "./ply";
 import { Recorder, type Pose, type SummaryKey } from "./metrics";
 import { routePose, routeSeconds, shiftLeft, novelty, type Route } from "./route";
-import { RemoteView, MAX_IN_FLIGHT, orbitPose, type Orbit, type RenderParams } from "./remote";
+import { RemoteView, MAX_IN_FLIGHT, frameSize, orbitPose, type Orbit, type RenderParams } from "./remote";
 import { rollScene } from "./tilt";
 import { twoFingers, DoubleTap, type Point } from "./touch";
 import { linkParams } from "./link";
+import { readBody } from "./download";
 import { DEG_PER_PX, sensitivity } from "./look";
 import { FACES, withFace } from "./avatar";
 import { SharedSession, colorOf, nameOf, type Vec3, type Quat } from "./session";
@@ -38,9 +39,25 @@ const boxHelper = new THREE.Box3Helper(new THREE.Box3(), 0xffaa00);
 boxHelper.visible = false; // kým nie je scéna, niet čo ohraničiť / nothing to frame until there is a scene
 content.add(boxHelper);
 
+// SK: na telefóne je stav v zatvorenom paneli: ukázať ho aj nad scénou, priebeh a chybu natrvalo, ostatné na 8 s
+// EN: on a phone the status is in the closed panel: show it over the scene too, progress and errors until they change, the rest for 8 s
+const note = $("note");
+let noteTimer = 0;
+new MutationObserver(() => {
+  note.textContent = status.textContent;
+  note.hidden = false;
+  clearTimeout(noteTimer);
+  if (!/^(Error|Reading|Downloading|Opening)/.test(note.textContent ?? "")) noteTimer = window.setTimeout(() => (note.hidden = true), 8000);
+}).observe(status, { childList: true });
+renderer.domElement.addEventListener("webglcontextlost", () => {
+  status.textContent = "Error: the browser stopped the 3D view, the device probably ran out of memory. Reload the page and open a smaller scene or a server link.";
+});
+
 let mesh: SplatMesh | null = null;
 let ply: Ply | null = null;
 let fileName = "";
+let downloading = false; // scéna z odkazu / a scene from the link
+const showDrop = () => { $("drop").hidden = serverMode || !!fileName || downloading; };
 // SK: pod čím sa ukladá náklon: scény z backendu sa všetky volajú scene.ply, preto celá cesta s číslom úlohy
 // EN: what the tilt is saved under: all scenes from the backend are called scene.ply, so the whole path with the job id
 let sceneKey = "";
@@ -220,14 +237,12 @@ applyPose();
 // ---- vykresľovanie na serveri (gpu/render_server.py) / server rendering ----
 const remote = new RemoteView(remoteCanvas, "", "");
 let serverMode = false, lastDrawn = 0;
-const MAX_W = 1920, MAX_H = 1080; // limity render_server.py / render_server.py limits
+// rovnaká podmienka ako v index.html / the same condition as in index.html
+const phone = matchMedia("(max-width: 700px), (max-height: 500px)");
 
 function remoteParams(): RenderParams {
-  const s = Number(srvScale.value);
-  const w = view.clientWidth * s, h = view.clientHeight * s;
-  // zachovať pomer strán v limitoch servera / keep the aspect ratio inside the server limits
-  const k = Math.min(1, MAX_W / w, MAX_H / h);
-  return { w: Math.max(16, w * k), h: Math.max(16, h * k), fov: camera.fov, q: Number(srvQ.value) };
+  const size = frameSize(view.clientWidth, view.clientHeight, Number(srvScale.value), phone.matches ? devicePixelRatio : 1);
+  return { ...size, fov: camera.fov, q: Number(srvQ.value) };
 }
 
 function setMode(m: string) {
@@ -236,7 +251,7 @@ function setMode(m: string) {
   modeSel.value = serverMode ? "server" : "client";
   remoteCanvas.hidden = !serverMode;
   // scéna je na serveri, lokálny súbor netreba / the scene lives on the server, no local file needed
-  $("drop").hidden = serverMode || !!fileName;
+  showDrop();
   renderer.domElement.style.visibility = serverMode ? "hidden" : "visible";
   remote.base = srvUrl.value.trim();
   remote.token = srvToken.value.trim();
@@ -590,10 +605,15 @@ async function load(file: File) {
 // EN: ?scene=<url>: a scene from the backend, e.g. http://127.0.0.1:8000/processing-jobs/<job_id>/scene.ply
 async function loadUrl(url: string) {
   status.textContent = `Downloading ${url}…`;
+  downloading = true;
+  showDrop();
   const res = await fetch(url);
   if (!res.ok) throw new Error(`${res.status} ${res.statusText} — ${url}`);
   const path = new URL(url, location.href).pathname;
-  await loadBuffer(await res.arrayBuffer(), decodeURIComponent(path.split("/").pop() || "scene.ply"), path);
+  const buf = await readBody(res, (percent) => (status.textContent = `Downloading the scene: ${percent} %`));
+  status.textContent = "Opening the scene…";
+  await new Promise((r) => setTimeout(r)); // nech sa text stihne ukázať / let the text appear
+  await loadBuffer(buf, decodeURIComponent(path.split("/").pop() || "scene.ply"), path);
 }
 
 async function loadBuffer(buf: ArrayBuffer, name: string, key = name) {
@@ -704,7 +724,11 @@ view.ondrop = (e) => {
 // The same parameters work after #: the browser does not send that part to the host of the page, so the token stays private.
 const params = linkParams(location.search, location.hash);
 const sceneUrl = params.get("scene");
-if (sceneUrl) loadUrl(sceneUrl).catch((err) => (status.textContent = `Error: ${err?.message ?? err}`));
+if (sceneUrl) loadUrl(sceneUrl).catch((err) => {
+  status.textContent = `Error: ${err?.message ?? err}`;
+  downloading = false;
+  showDrop();
+});
 const p0 = params.get("pose")?.split(",").map(Number);
 if (p0?.length === 5 && p0.every(Number.isFinite)) { [pose.x, pose.y, pose.z, pose.yaw, pose.pitch] = p0; keepPose = true; }
 setSpeed(speed); // zobraziť predvolenú hodnotu / show the default

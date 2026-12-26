@@ -2,7 +2,7 @@
 // EN: Self-check for remote.ts: request URL, timing headers, benchmark orbit.
 import assert from "node:assert/strict";
 import { settled } from "./settled.ts";
-import { renderUrl, parseTimings, orbitPose, RemoteView, type RemoteFrame } from "./remote.ts";
+import { renderUrl, parseTimings, orbitPose, RemoteView, type RemoteFrame, frameSize } from "./remote.ts";
 
 const pose = { x: 1.23456789, y: 0, z: -5, yaw: 90, pitch: -10 };
 const u = new URL(renderUrl("https://abc.trycloudflare.com", "tok", pose, { w: 960.4, h: 540, fov: 60, q: 80 }));
@@ -86,5 +86,10 @@ answers[4](true); await settle();
 assert.equal(frames.length, 2);
 await at(16, 5096); answers[5](false); await settle();
 assert.equal(rv.lastError, "net");
+// polovica okna počítača; telefón: polovica fyzických bodov / half of a computer window; a phone: half of the physical pixels
+assert.deepEqual(frameSize(1600, 900, 0.5), { w: 800, h: 450 });
+assert.deepEqual(frameSize(400, 800, 0.5, 2.5), { w: 500, h: 1000 });
+// limit servera zachová pomer strán / the server limit keeps the aspect ratio
+assert.deepEqual(frameSize(400, 800, 1, 3), { w: 540, h: 1080 });
 console.log("remote.ts: ok");
 import "./route.test.ts"; // súčasť npm test / part of npm test
