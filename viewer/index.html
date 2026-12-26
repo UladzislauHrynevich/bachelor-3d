@@ -9,11 +9,17 @@
     #panel { width: 270px; padding: 12px; background: #1b1b1b; overflow-y: auto; box-sizing: border-box; }
     #view { flex: 1; position: relative; min-width: 0; touch-action: none; }
     #panel-toggle { display: none; position: fixed; right: 8px; bottom: 8px; z-index: 2; padding: 10px 14px; }
+    #note { display: none; position: absolute; left: 8px; right: 90px; bottom: 8px; padding: 8px 10px; background: #000c; border-radius: 4px; white-space: pre-line; overflow-wrap: anywhere; pointer-events: none; }
     @media (max-width: 700px), (max-height: 500px) { /* telefón: panel sa otvára cez scénu / phone: the panel opens over the scene */
       body { height: 100dvh; }
       #panel { display: none; position: fixed; inset: 0 auto 0 0; z-index: 1; }
       .panel-open #panel { display: block; }
       #panel-toggle { display: block; }
+      /* SK: stav je v zatvorenom paneli, preto sa ukáže aj nad scénou / EN: the status is in the closed panel, so it is also shown over the scene */
+      #note { display: block; }
+      /* pri menšom písme iPhone po ťuknutí do poľa priblíži stránku / with smaller text an iPhone zooms the page on a tap into a field */
+      #panel input, #panel select { font-size: 16px; }
+      #panel button { padding: 9px 12px; }
     }
     canvas { display: block; }
     h1 { font-size: 15px; margin: 0 0 10px; }
@@ -62,7 +68,7 @@
       <label>JPEG q <input type="range" id="srv-q" min="30" max="95" step="5" value="80" /></label>
       <label>size <select id="srv-scale"><option value="1">100 %</option><option value="0.75">75 %</option><option value="0.5" selected>50 %</option><option value="0.25">25 %</option></select></label>
       <label>parallel requests <select id="srv-inflight"><option value="auto" selected>auto</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>8</option><option>10</option></select></label>
-      <small>Server: python gpu/render_server.py … --tunnel; it prints the viewer link when it starts. Size is the share of the window resolution requested from the server.</small>
+      <small>Server: python gpu/render_server.py … --tunnel; it prints the viewer link when it starts. Size is the share of the window resolution requested from the server (on a phone, of the physical pixels of the screen).</small>
     </fieldset>
     <fieldset>
       <legend>Together</legend>
@@ -94,7 +100,7 @@
     <div id="status">Drop a file into the window or choose one above.</div>
   </div>
   <button id="panel-toggle">Menu</button>
-  <div id="view"><canvas id="remote" hidden></canvas><canvas id="overlay" hidden></canvas><div id="hud"></div><div id="drop"><div><div id="drop-text">Drop .ply / .splat / .spz here</div><button id="choose">Choose a file</button></div></div></div>
+  <div id="view"><canvas id="remote" hidden></canvas><canvas id="overlay" hidden></canvas><div id="hud"></div><div id="note" hidden></div><div id="drop"><div><div id="drop-text">Drop .ply / .splat / .spz here</div><button id="choose">Choose a file</button></div></div></div>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>
