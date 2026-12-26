@@ -20,6 +20,7 @@ from backend.services.processing_service import (
     claim_next_pending_job,
     complete_processing_job,
     fail_processing_job,
+    queue_state,
     read_job_error,
     retry_processing_job,
     save_processing_result,
@@ -256,6 +257,7 @@ def get_processing_job(
         "started_at": job.started_at,
         "finished_at": job.finished_at,
         "error": read_job_error(job),
+        "queue": queue_state(db, job),
     }
 
 

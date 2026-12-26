@@ -787,6 +787,13 @@ async function showReport(jobId, gen) {
   showViewerLink(jobId, r.start_pose, gen);
 }
 
+function pendingText(queue) {
+  const parts = [];
+  if (queue?.older_pending) parts.push(`older jobs in the queue: ${queue.older_pending}`);
+  if (queue?.processing) parts.push(`jobs being processed: ${queue.processing}`);
+  return "Waiting for a worker (pending)" + (parts.length ? `; ${parts.join(", ")}` : "");
+}
+
 async function pollJob(jobId, gen) {
   const msg = $("process-msg");
   while (gen === generation) {
@@ -815,7 +822,7 @@ async function pollJob(jobId, gen) {
       return showReport(job.id, gen);
     }
     if (job.status === "failed") return setMsg(msg, "Processing failed", "err");
-    if (job.status === "pending") setMsg(msg, "Waiting for a worker (pending)", "info");
+    if (job.status === "pending") setMsg(msg, pendingText(job.queue), "info");
     if (job.status === "processing") setMsg(msg, "The worker is processing the job…", "info");
     await sleep(POLL_MS);
   }

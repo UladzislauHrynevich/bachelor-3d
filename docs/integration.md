@@ -50,6 +50,12 @@ The scene is downloaded with `fetch` and then takes the same path as a file from
 
 `/ui/models.html` lists trained 3DGS scenes that are already on the disk, for example downloaded from Kaggle, and opens them in the viewer. It searches the home folder (up to 8 levels, without hidden folders) for `.ply` files and for `.ply` files inside `.zip` archives; ordinary point clouds are recognised by the header and left out. Other folders: `MODELS_DIRS=/data/models:/mnt/disk` in `.env` (instead of the home folder). Results of jobs are opened from `/ui/compare.html`.
 
+## Waiting jobs
+
+A worker takes the oldest waiting job. For a waiting job `GET /processing-jobs/{job_id}` returns `queue`: `older_pending` (waiting jobs created earlier) and `processing` (jobs a worker has taken); for other states it is `null`. The upload page shows both next to "Waiting for a worker". A job of a stopped notebook stays among the processed ones, but it does not block the queue.
+
+The worker writes the output of COLMAP and of the training to `logs/` in the folder of the job line by line, so the progress can be followed during the run.
+
 ## Failed jobs
 
 The worker sends the reason of a failure: the exception, or for a failed step (COLMAP, training) the exit code and the last 40 lines of its output. The backend keeps the last 4000 characters in `storage/projects/<project>/logs/<job>.error.txt` and returns them as `error` in `GET /processing-jobs/{job_id}`. The upload page shows them with a **Retry** button; a retry deletes the reason and the old result. A repeated job starts in an empty folder on the worker, so COLMAP and the training run again.

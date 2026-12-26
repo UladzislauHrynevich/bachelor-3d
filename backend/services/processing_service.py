@@ -1,5 +1,5 @@
 from uuid import UUID
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 from datetime import datetime, timedelta, timezone
 import os
@@ -38,6 +38,26 @@ def get_next_pending_job(db: Session) -> ProcessingJob | None:
         .order_by(ProcessingJob.created_at.asc())
         .first()
     )
+
+def queue_state(db: Session, job: ProcessingJob) -> dict | None:
+    """SK: Front pred čakajúcou úlohou. Spracúvané úlohy sú zvlášť: zastavený notebook v nich ostáva, ale neblokuje front.
+
+    EN: The queue before a waiting job. Jobs being processed are separate: a stopped notebook leaves its job there,
+    but it does not block the queue.
+    """
+    if job.status != "pending":
+        return None
+    jobs = db.query(ProcessingJob)
+    # SK: čas porovnáva databáza, aby výsledok nezávisel od presnosti času v Pythone
+    # EN: the database compares the times, so that the result does not depend on the precision of the time in Python
+    created_at = select(ProcessingJob.created_at).where(ProcessingJob.id == job.id).scalar_subquery()
+    return {
+        "older_pending": jobs.filter(
+            ProcessingJob.status == "pending", ProcessingJob.created_at < created_at
+        ).count(),
+        "processing": jobs.filter(ProcessingJob.status == "processing").count(),
+    }
+
 
 def stale_after() -> timedelta:
     """SK: Po akom čase sa úloha v stave processing považuje za opustenú (relácia Kaggle/Colab skončila).

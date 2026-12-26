@@ -1,6 +1,7 @@
 
+from datetime import datetime, timezone
 from io import BytesIO
-from uuid import uuid4
+from uuid import UUID, uuid4
 from zipfile import ZipFile
 
 import pytest
@@ -11,7 +12,7 @@ from sqlalchemy.pool import StaticPool
 
 import backend.main as main
 from backend.database.database import Base, get_db
-from backend.database.models import Project
+from backend.database.models import ProcessingJob, Project
 from backend.services.processing_service import (
     create_processing_job,
     claim_next_pending_job,
@@ -76,6 +77,29 @@ def test_get_completed_job(api):
     assert response.json()["project_id"] == project_id
     assert response.json()["status"] == "completed"
     assert response.json()["finished_at"] is not None
+
+
+def test_pending_job_reports_the_queue(api):
+    client, engine, _ = api
+    first, second, third = (create_job(engine)[0] for _ in range(3))
+    with Session(engine) as db:
+        for minute, job_id in enumerate((first, second, third)):
+            db.get(ProcessingJob, UUID(job_id)).created_at = datetime(2026, 12, 26, 12, minute, tzinfo=timezone.utc)
+        db.commit()
+
+    def queue(job_id):
+        return client.get(f"/processing-jobs/{job_id}").json()["queue"]
+
+    assert [queue(job) for job in (first, second, third)] == [
+        {"older_pending": n, "processing": 0} for n in range(3)
+    ]
+
+    with Session(engine) as db:
+        assert str(claim_next_pending_job(db).id) == first
+
+    assert queue(first) is None
+    assert queue(second) == {"older_pending": 0, "processing": 1}
+    assert queue(third) == {"older_pending": 1, "processing": 1}
 
 
 def test_get_nonexistent_job(api):
