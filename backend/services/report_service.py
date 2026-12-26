@@ -16,6 +16,9 @@ from pathlib import Path
 from zipfile import ZipFile
 
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png"}
+# SK: snímka, ktorej miesto vidí menej iných snímok, sa v správe uvedie ako málo natočené miesto
+# EN: an image whose place is seen by fewer other images is reported as a place filmed too little
+FEW_IMAGES = 5
 
 
 def read_json(archive: ZipFile, name: str) -> dict:
@@ -33,7 +36,7 @@ def frame_times(project_directory: Path) -> dict[str, float]:
 
 def find_gaps(names: list[str], missing: set[str],
               times: dict[str, float]) -> list[dict]:
-    """Úseky susedných snímok, ktoré sa nezaregistrovali. / Runs of neighbouring images that were not registered."""
+    """Úseky snímok z missing, ktoré v names susedia. / Runs of images from missing that are neighbours in names."""
     gaps, run = [], []
     for name in [*sorted(names), None]:
         if name in missing:
@@ -91,11 +94,17 @@ def build_report(project_directory: Path, archive_path: Path,
                else set(colmap.get("unregistered_images", [])))
     models = colmap.get("models") or []
     best = max(models, key=lambda m: m["registered_images"], default={})
+    # SK: staršie archívy počty susedov nemajú: None znamená „nevie sa“, prázdny zoznam „také miesto nie je“
+    # EN: older archives have no neighbour counts: None means "not known", an empty list "there is no such place"
+    neighbours = best.get("neighbours")
+    few = {name for name, count in (neighbours or {}).items() if count < FEW_IMAGES} - missing
+    times = frame_times(project_directory)
 
     return {
         "input_images": colmap.get("input_images"),
         "registered_images": best.get("registered_images"),
-        "gaps": find_gaps(names, missing, frame_times(project_directory)),
+        "gaps": find_gaps(names, missing, times),
+        "few_images": None if neighbours is None else find_gaps(sorted(set(names) - missing), few, times),
         "reprojection_error_px": best.get("mean_reprojection_error_px"),
         "train_images": metrics.get("num_train"),
         "test_images": metrics.get("num_test"),
