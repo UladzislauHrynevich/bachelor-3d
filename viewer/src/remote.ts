@@ -35,6 +35,18 @@ export type Orbit = { cx: number; cy: number; cz: number; radius: number; height
  *  V režime klienta aj servera sa letí po rovnakej dráhe, preto sa merania dajú porovnať.
  *  EN: Deterministic benchmark path: one circle around the centre per period, camera always looking at the centre.
  *  The same path is flown in client and server mode, so their measurements are comparable. */
+const MAX_W = 1920, MAX_H = 1080; // limity render_server.py / render_server.py limits
+
+/** SK: Veľkosť snímky od servera: podiel `share` z okna, v limitoch servera a s jeho pomerom strán.
+ *  `density` je počet fyzických bodov na jeden CSS pixel: okno telefónu má iba okolo 400 CSS pixelov.
+ *  EN: Size of a server frame: `share` of the window, inside the server limits and with the same aspect ratio.
+ *  `density` is the number of physical pixels per CSS pixel: a phone window is only about 400 CSS pixels wide. */
+export function frameSize(width: number, height: number, share: number, density = 1) {
+  const w = width * share * density, h = height * share * density;
+  const k = Math.min(1, MAX_W / w, MAX_H / h);
+  return { w: Math.max(16, w * k), h: Math.max(16, h * k) };
+}
+
 export function orbitPose(o: Orbit, tSec: number): Pose {
   const a = (2 * Math.PI * tSec) / o.periodSec;
   const x = o.cx + o.radius * Math.sin(a), y = o.cy + o.height, z = o.cz + o.radius * Math.cos(a);
