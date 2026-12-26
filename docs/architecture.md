@@ -424,6 +424,9 @@ than 2000 frames is refused (400), and so are both fields together (422).
 `video.json` stores `requested_interval_s`, `requested_frame_count` and
 `frame_count_source` (`recommended`, `user` or `interval`).
 
+The upload page starts with one frame per second (`frame_interval_s` = 1). The API
+without either field uses the recommended number.
+
 Recommended number (`recommend_frame_count`): one frame per second, at least
 200 and at most 300. A video shorter than 200 s is sampled more densely, but at
 most 3 frames per second. This is a rule of thumb, not a computed optimum:
