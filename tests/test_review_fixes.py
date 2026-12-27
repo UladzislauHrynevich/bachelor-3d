@@ -157,6 +157,27 @@ def test_process_refused_while_video_frames_are_extracting(engine, api, tmp_path
     assert api.post(f"/projects/{project_id}/process").status_code == 200
 
 
+def test_densification_method_travels_from_the_request_to_the_worker(engine, api, monkeypatch):
+    from backend.worker import pipeline, worker
+
+    project_id = new_project(engine, with_image=True)
+    url = f"/projects/{project_id}/process"
+    assert api.post(url, params={"densify": "other"}).status_code == 422
+    chosen = [api.post(url).json(), api.post(url, params={"densify": "mcmc"}).json()]
+    assert [job["densify"] for job in chosen] == ["default", "mcmc"]
+    assert api.get(f"/processing-jobs/{chosen[1]['job_id']}").json()["densify"] == "mcmc"
+
+    used = []
+    monkeypatch.setattr(worker, "PIPELINE", "3dgs")
+    monkeypatch.setattr(worker, "claim_job", lambda: api.post("/processing-jobs/claim").json()["job"])
+    for name in ("download_input", "extract_input", "upload_result", "update_job_status"):
+        monkeypatch.setattr(worker, name, lambda *args: None)
+    monkeypatch.setattr(pipeline, "run_pipeline", lambda *args, **options: used.append(options))
+    worker.process_next_job()
+    worker.process_next_job()
+    assert used == [{}, {"densify": "mcmc"}]
+
+
 def test_input_zip_is_temporary(engine, api, tmp_path):
     project_id = new_project(engine)
     (tmp_path / str(project_id) / "input").mkdir(parents=True)

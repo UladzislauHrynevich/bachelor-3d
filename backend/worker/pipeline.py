@@ -15,13 +15,15 @@ Obsah result.zip:
 Nastavenia (premenné prostredia):
     TRAIN_STEPS       predvolene 30000
     TRAIN_DOWNSCALE   predvolene „auto“: dlhšia strana snímky okolo 1000 px (1080p -> 2, 4K -> 4)
-    DENSIFY, STRATEGY predvolene mcmc a {"cap_max": 1500000}: na izbe o 0,8 až 2,6 dB lepšie než prah grow_grad2d
-                      0.0004 pri 228 až 50 snímkach (séria U, dva seedy); na South Building PSNR bez významného
-                      rozdielu, LPIPS pri 112 snímkach lepší (séria S). Pri DENSIFY=default alebo pri samotnom
-                      STRATEGY platí pôvodná stratégia, bez STRATEGY s prahom 0.0004
+    STRATEGY          predvolene {"grow_grad2d": 0.0004}: na izbe +1,18 dB oproti nastaveniam gsplat a model menší
+                      2,4-krát (séria X, jeden seed), na South Building bez významného rozdielu kvality (séria G)
     LEVEL_SCENE       predvolene 1: scéna sa otočí tak, aby zvislica smerovala nahor (COLMAP volí osi ľubovoľne).
                       Metriky sa počítajú pred otočením; otočenie je v scene_transform.json
-FEATURES, OPACITY_REG a ďalšie voľby skriptov v gpu/ sa odovzdajú bez zmeny.
+FEATURES, DENSIFY, OPACITY_REG a ďalšie voľby skriptov v gpu/ sa odovzdajú bez zmeny.
+
+Používateľ môže pri spustení úlohy vybrať MCMC (densify="mcmc"), najviac 1,5 milióna gaussiánov. Na izbe malo PSNR
+o 0,8 až 2,6 dB vyššie než prah 0.0004 pri 228 až 50 snímkach (séria U, dva seedy). Na South Building sa PSNR významne
+nezmenilo (séria S), preto to nie je predvolené nastavenie.
 
 EN: The real processing pipeline of the worker: COLMAP -> 3DGS training -> result.zip.
 
@@ -39,14 +41,17 @@ Contents of result.zip:
 Settings (environment variables):
     TRAIN_STEPS       30000 by default
     TRAIN_DOWNSCALE   "auto" by default: long side of an image around 1000 px (1080p -> 2, 4K -> 4)
-    DENSIFY, STRATEGY mcmc and {"cap_max": 1500000} by default: in the room 0.8 to 2.6 dB better than the threshold
-                      grow_grad2d 0.0004 at 228 to 50 images (series U, two seeds); on South Building no significant
-                      PSNR difference, a better LPIPS at 112 images (series S). With DENSIFY=default, or with STRATEGY
-                      alone, the original strategy is used, with the threshold 0.0004 if STRATEGY is not set
+    STRATEGY          {"grow_grad2d": 0.0004} by default: in the room +1.18 dB over the gsplat settings and a model
+                      2.4 times smaller (series X, one seed), no significant quality difference on South Building
+                      (series G)
     LEVEL_SCENE       1 by default: the scene is rotated so that the vertical points up (COLMAP picks its axes
                       arbitrarily). Metrics are computed before the rotation, which is stored in scene_transform.json
 
-FEATURES, OPACITY_REG and the other options of the gpu/ scripts are passed on unchanged.
+FEATURES, DENSIFY, OPACITY_REG and the other options of the gpu/ scripts are passed on unchanged.
+
+The user can choose MCMC when starting a job (densify="mcmc"), at most 1.5 million gaussians. In the room its PSNR was
+0.8 to 2.6 dB higher than with the threshold 0.0004 at 228 to 50 images (series U, two seeds). On South Building PSNR
+did not change significantly (series S), so it is not the default.
 """
 import json
 import os
@@ -62,7 +67,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 COLMAP_SCRIPT = REPO_ROOT / "gpu" / "colmap_reference.py"
 TRAIN_SCRIPT = REPO_ROOT / "gpu" / "train_3dgs.py"
 LEVEL_SCRIPT = REPO_ROOT / "gpu" / "room_level.py"
-STRATEGY = {"mcmc": '{"cap_max": 1500000}', "default": '{"grow_grad2d": 0.0004}'}
+STRATEGY = '{"grow_grad2d": 0.0004}'
+MCMC_STRATEGY = '{"cap_max": 1500000}'
 LONG_SIDE = 1000
 
 
@@ -118,7 +124,7 @@ def downscale_for(input_directory: Path) -> int:
         return max(1, int(max(image.size) / LONG_SIDE + 0.5))
 
 
-def run_training(sparse: Path, input_directory: Path, job_directory: Path) -> Path:
+def run_training(sparse: Path, input_directory: Path, job_directory: Path, densify: str = "default") -> Path:
     output = job_directory / "gaussian"
     env = dict(os.environ)
     # SK: vlastný priečinok pre narovnané snímky: train_3dgs.py ich cachuje podľa súboru DONE,
@@ -130,11 +136,16 @@ def run_training(sparse: Path, input_directory: Path, job_directory: Path) -> Pa
     downscale = os.getenv("TRAIN_DOWNSCALE", "auto")
     if downscale == "auto":
         downscale = str(downscale_for(input_directory))
-    # SK: samotné STRATEGY patrí pôvodnej stratégii, tak ako v train_3dgs.py; MCMC jej parametre nepozná
-    # EN: STRATEGY alone belongs to the original strategy, as in train_3dgs.py; MCMC does not know its parameters
-    densify = env.setdefault("DENSIFY", "default" if "STRATEGY" in env else "mcmc")
-    if densify in STRATEGY:
-        env.setdefault("STRATEGY", STRATEGY[densify])
+    if densify == "mcmc":
+        # SK: STRATEGY nastavené na workeri pre inú metódu MCMC nepozná
+        # EN: MCMC does not know a STRATEGY that was set on the worker for another method
+        if env.get("DENSIFY") != "mcmc":
+            env.pop("STRATEGY", None)
+        env["DENSIFY"] = "mcmc"
+        env.setdefault("STRATEGY", MCMC_STRATEGY)
+    # grow_grad2d pozná len predvolená stratégia / only the default strategy knows grow_grad2d
+    elif env.get("DENSIFY", "default") == "default":
+        env.setdefault("STRATEGY", STRATEGY)
     run_command([sys.executable, str(TRAIN_SCRIPT), str(sparse), str(input_directory), str(output),
                  steps, downscale, "1"],
                 job_directory / "logs" / "train.log", env=env)
@@ -174,14 +185,14 @@ def package_result(job_directory: Path, colmap_directory: Path, output: Path) ->
     return archive_path
 
 
-def run_pipeline(input_directory: Path, job_directory: Path) -> Path:
+def run_pipeline(input_directory: Path, job_directory: Path, densify: str = "default") -> Path:
     """SK: Celý reťazec pre jednu úlohu; vráti cestu k result.zip.
 
     EN: The whole pipeline for one job; returns the path to result.zip.
     """
     colmap_directory = run_colmap(input_directory, job_directory)
     sparse = best_model(colmap_directory)
-    output = run_training(sparse, input_directory, job_directory)
+    output = run_training(sparse, input_directory, job_directory, densify)
     if os.getenv("LEVEL_SCENE", "1") == "1" and (output / "point_cloud.ply").is_file():
         level_scene(sparse, output, job_directory)
     return package_result(job_directory, colmap_directory, output)

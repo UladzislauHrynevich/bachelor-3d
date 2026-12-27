@@ -14,12 +14,14 @@ from backend.database.models import ProcessingJob
 def create_processing_job(
         db: Session,
         project_id: UUID,
-        provider: str = "Google_colab"
+        provider: str = "Google_colab",
+        densify: str = "default"
 ):
     job = ProcessingJob(
         project_id=project_id,
         status="pending",
-        provider= provider
+        provider= provider,
+        densify=densify
     )
     try:
         db.add(job)

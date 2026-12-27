@@ -1,5 +1,6 @@
 import shutil
 from pathlib import Path
+from typing import Literal
 from uuid import UUID, uuid4
 from zipfile import BadZipFile, ZipFile
 
@@ -32,8 +33,12 @@ router = APIRouter()
 @router.post("/projects/{project_id}/process")
 def process_project(
     project_id: UUID,
+    densify: Literal["default", "mcmc"] = "default",
     db: Session = Depends(get_db)
 ):
+    """SK: densify je spôsob zahusťovania: default (pôvodný) alebo mcmc (najviac 1,5 milióna gaussiánov).
+
+    EN: densify is the densification method: default (the original one) or mcmc (at most 1.5 million gaussians)."""
     project = get_project(db, project_id)
 
     if project is None:
@@ -59,7 +64,8 @@ def process_project(
 
     job = create_processing_job(
         db=db,
-        project_id=project_id
+        project_id=project_id,
+        densify=densify
     )
 
     return {
@@ -67,6 +73,7 @@ def process_project(
         "project_id": str(job.project_id),
         "status": job.status,
         "provider": job.provider,
+        "densify": job.densify,
         "created_at": job.created_at
     }
 
@@ -86,6 +93,7 @@ def claim_processing_job(
             "project_id": str(job.project_id),
             "status": job.status,
             "provider": job.provider,
+            "densify": job.densify,
             "created_at": job.created_at,
             "started_at": job.started_at
         }
@@ -253,6 +261,7 @@ def get_processing_job(
         "project_id": str(job.project_id),
         "status": job.status,
         "provider": job.provider,
+        "densify": job.densify,
         "created_at": job.created_at,
         "started_at": job.started_at,
         "finished_at": job.finished_at,

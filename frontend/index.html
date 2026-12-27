@@ -38,6 +38,10 @@
     font: inherit; color: var(--text); background: var(--bg);
     border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px;
   }
+  select {
+    font: inherit; color: var(--text); background: var(--bg);
+    border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; max-width: 100%;
+  }
   input[type=text] { width: min(100%, 340px); font-family: ui-monospace, monospace; }
   input[type=number] { width: 90px; }
   input[type=file] { max-width: 100%; }
@@ -199,12 +203,19 @@
   <section>
     <h2>Processing</h2>
     <div class="row">
+      <label for="process-densify">Training method</label>
+      <select id="process-densify">
+        <option value="default">Standard</option>
+        <option value="mcmc">MCMC, up to 1.5 million gaussians</option>
+      </select>
       <button id="process-start" disabled>Start processing</button>
     </div>
+    <div class="row muted">MCMC gave a better image in our room tests, mostly with few frames. On the outdoor scene PSNR did not change significantly.</div>
     <div id="job-info" hidden>
       <dl class="info">
         <dt>job_id</dt><dd class="mono" id="job-id"></dd>
         <dt>Status</dt><dd><span class="badge" id="job-status"></span></dd>
+        <dt>Training method</dt><dd id="job-densify"></dd>
         <dt>Created</dt><dd id="job-created"></dd>
         <dt>Started</dt><dd id="job-started"></dd>
         <dt>Finished</dt><dd id="job-finished"></dd>
@@ -703,7 +714,7 @@ $("process-start").addEventListener("click", async () => {
   btn.disabled = true;
   const gen = generation;
   try {
-    const data = await api("POST", projectUrl("/process"));
+    const data = await api("POST", projectUrl(`/process?densify=${$("process-densify").value}`));
     setMsg(msg, "Job created, waiting for a worker", "ok");
     if (gen === generation) {
       store.set(`lastJob:${projectId}`, data.job_id);
@@ -794,24 +805,30 @@ function pendingText(queue) {
   return "Waiting for a worker (pending)" + (parts.length ? `; ${parts.join(", ")}` : "");
 }
 
+// SK: číslo posledného sledovania; po spustení ďalšej úlohy v projekte sa staršia prestane zobrazovať
+// EN: number of the latest polling; after another job of the project is started, the older one is no longer shown
+let lastPoll = 0;
+
 async function pollJob(jobId, gen) {
-  const msg = $("process-msg");
-  while (gen === generation) {
+  const msg = $("process-msg"), poll = ++lastPoll;
+  while (gen === generation && poll === lastPoll) {
     let job;
     try {
       job = await api("GET", `/processing-jobs/${encodeURIComponent(jobId)}`);
     } catch (e) {
-      if (gen === generation) setMsg(msg, e.message, "err");
+      if (gen === generation && poll === lastPoll) setMsg(msg, e.message, "err");
       return;
     }
-    if (gen !== generation) return;
+    if (gen !== generation || poll !== lastPoll) return;
     $("job-info").hidden = false;
     $("job-id").textContent = job.id;
     setBadge($("job-status"), job.status);
+    $("job-densify").textContent = job.densify === "mcmc" ? "MCMC" : "Standard";
     $("job-created").textContent = fmtDate(job.created_at);
     $("job-started").textContent = fmtDate(job.started_at);
     $("job-finished").textContent = fmtDate(job.finished_at);
     $("job-result").hidden = job.status !== "completed";
+    if (job.status !== "completed") $("job-report").hidden = true;
     $("job-abandoned").hidden = job.status !== "processing";
     $("job-failure").hidden = job.status !== "failed";
     $("job-error").textContent = job.error || "The worker did not send a reason, see its output.";

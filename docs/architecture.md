@@ -468,7 +468,7 @@ GET  /projects/{project_id}/videos/{video_id}
 GET  /projects/{project_id}/videos/{video_id}/frames
 GET  /projects/{project_id}/videos/{video_id}/frames/{filename}
 
-POST /projects/{project_id}/process
+POST /projects/{project_id}/process          ?densify=mcmc for MCMC densification, "default" otherwise
 
 POST /processing-jobs/claim                                 [W]
 POST /processing-jobs/{job_id}/complete                     [W]
