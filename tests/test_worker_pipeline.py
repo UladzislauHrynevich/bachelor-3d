@@ -62,7 +62,7 @@ def test_pipeline_runs_colmap_then_training_and_packages_result(tmp_path, monkey
     assert train_env["UNDISTORT_DIR"] == str(tmp_path / "job" / "undistorted")
     names = set(zipfile.ZipFile(archive).namelist())
     # najlepšie overené nastavenie / best verified setting
-    assert json.loads(train_env["STRATEGY"]) == {"grow_grad2d": 0.0004}
+    assert (train_env["DENSIFY"], json.loads(train_env["STRATEGY"])) == ("mcmc", {"cap_max": 1500000})
     assert level_cmd[2] == train_cmd[2]
     assert zipfile.ZipFile(archive).read("point_cloud.ply") == b"levelled"
     assert names == {"scene_transform.json", "point_cloud.ply", "metrics.json", "renders/P1.png", "colmap_run.json",
@@ -93,13 +93,22 @@ def test_failed_levelling_keeps_the_trained_scene(tmp_path, monkeypatch):
     assert json.loads(archive.read("scene_transform.json"))["levelled"] is False
 
 
-def test_mcmc_does_not_get_the_default_strategy_options(tmp_path, monkeypatch):
+@pytest.mark.parametrize("given,expected", [
+    ({}, ("mcmc", {"cap_max": 1500000})),
+    ({"DENSIFY": "mcmc", "STRATEGY": '{"cap_max": 500000}'}, ("mcmc", {"cap_max": 500000})),
+    ({"DENSIFY": "default"}, ("default", {"grow_grad2d": 0.0004})),
+    ({"STRATEGY": '{"refine_every": 200}'}, ("default", {"refine_every": 200})),
+])
+def test_strategy_options_match_the_densification_method(tmp_path, monkeypatch, given, expected):
     calls = []
     monkeypatch.setattr(pipeline, "run_command", fake_run_command(calls))
-    monkeypatch.setenv("DENSIFY", "mcmc")
-    monkeypatch.setenv("TRAIN_DOWNSCALE", "4")
+    for name in ("DENSIFY", "STRATEGY"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in {"TRAIN_DOWNSCALE": "4", **given}.items():
+        monkeypatch.setenv(name, value)
     pipeline.run_training(tmp_path / "sparse", tmp_path, tmp_path / "job")
-    assert "STRATEGY" not in calls[0][1]
+    env = calls[0][1]
+    assert (env["DENSIFY"], json.loads(env["STRATEGY"])) == expected
 
 
 def test_pipeline_fails_when_training_produced_no_scene(tmp_path, monkeypatch):

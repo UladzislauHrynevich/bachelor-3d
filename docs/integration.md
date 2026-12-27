@@ -114,8 +114,8 @@ BACKEND_URL=<address> WORKER_TOKEN=<string> WORKER_PIPELINE=3dgs python -m backe
 | `BACKEND_URL`, `WORKER_WORKSPACE` | worker | backend address, working folder |
 | `WORKER_PIPELINE` | worker | `test` (default): only `metadata.json`; `3dgs`: `backend/worker/pipeline.py`: `gpu/colmap_reference.py` → the largest model → `gpu/train_3dgs.py` |
 | `TRAIN_STEPS`, `TRAIN_DOWNSCALE` | worker | 30000 and `auto` (long side about 1000 px: 1080p → 2, 4K → 4) |
-| `STRATEGY` | worker | default `{"grow_grad2d": 0.0004}`, the best setting tested so far (series G and X) |
-| `DENSIFY`, `OPACITY_REG`, `SCALE_REG` | worker | densification method `default` / `mcmc` and regularizers, described in `gpu/train_3dgs.py`; not yet tested on a GPU |
+| `DENSIFY`, `STRATEGY` | worker | default `mcmc` with `{"cap_max": 1500000}`, the best setting tested so far (series T, U and S). `DENSIFY=default`, or `STRATEGY` alone, returns to the original densification; without `STRATEGY` it uses `{"grow_grad2d": 0.0004}` (series G and X) |
+| `OPACITY_REG`, `SCALE_REG` | worker | regularizers, described in `gpu/train_3dgs.py`; with the original densification they made the room clearly worse (series T) |
 | `FEATURES` | worker | `sift` (default) or `aliked` for low-texture scenes; `aliked` needs the `colmap` 4.2.1 program from conda-forge, because the PyPI packages are built without ONNX (see `gpu/colmap_reference.py`); checked on a CPU only |
 | `COLMAP_BIN` | worker | path to that program, `colmap` by default; used only with `FEATURES=aliked` |
 | `MATCH_TRIALS` | worker | empty: 10000 RANSAC trials for the check of an image pair, as in COLMAP and in all series; `1000` made the check 4.4 times faster on South Building with the same 128 cameras (`docs/experiments.md`), not tested on the room |

@@ -555,7 +555,7 @@ downscale 4, undistorted PINHOLE images.
 | F | 50 | how the images are chosen: grouped / random (uniform = E), `splits_expF.py`, `run_expFG.sh`; seeds 0 / 1 / 2 | done |
 | G | 50 | compensation with opacity reset: `grow_grad2d` 0.0004; 15 000 steps (`run_expFG.sh`); seeds 0 / 1 / 2 | done |
 | L | models of A, E, G | speed of the rendering server, no training (`bench_render.py`, `docs/expL.md`) | done |
-| Z | 112 / 100 / 75 | `grow_grad2d` 0.0004 at every N, compared with E | planned |
+| Z | 112 / 100 / 75 | `grow_grad2d` 0.0004 at every N, compared with E | done |
 
 How to repeat the series: `docs/experiments.md`. Series A–D ran without opacity reset (see section 15). PSNR of every test
 view for A–G is in `docs/data/psnr_per_view.csv`.
@@ -577,9 +577,9 @@ rewritten from them, tested without a GPU, and not yet run on one.
 | V | 230 / 150 / 100 / 50 | number of frames; `grow_grad2d` 0.0004 at 230 | done, superseded by X and Y (distorted poses) |
 | W | 150 / 100 / 50 | `grow_grad2d` 0.0004 at fewer frames | done, superseded by Y (distorted poses) |
 | X | 228 | corrected poses; default settings and `grow_grad2d` 0.0004; seed 0 | done |
-| T | 200 / 50 | tuning on validation views, seed 0: `grow4` (control), `grow4reg`, `absgrad`, `mcmc` | planned |
-| U | 228 / 150 / 100 / 50 | winner of T on the test views, seeds 0 / 1, compared with X and Y | planned |
-| S | South Building 112 / 50 | winner of T, seeds 0 / 1 / 2, compared with E | planned |
+| T | 200 / 50 | tuning on validation views, seed 0: `grow4` (control), `grow4reg`, `absgrad`, `mcmc` | done |
+| U | 228 / 150 / 100 / 50 | winner of T on the test views, seeds 0 / 1, compared with X and Y | done |
+| S | South Building 112 / 50 | winner of T, seeds 0 / 1 / 2, compared with E | done |
 | Y | 228 / 150 / 100 / 50 | V and W repeated on the corrected poses, 14 runs; with X, seeds 0 / 1 for every configuration | done (24 December 2026) |
 
 Series T, U and S (`gpu/run_room.py`, settings in `CANDIDATES`): new settings
@@ -730,7 +730,7 @@ Analysis → Conclusions
     Cloudflare tunnel): latency measured on the filming route
 [x] Shared viewing: cameras, names and markers of several people
 [x] Launcher `scripts/start.py` and GPU connection from the web page
-[ ] Series Z: `grow_grad2d` 0.0004 at N = 112 / 100 / 75 on South Building
+[x] Series Z: `grow_grad2d` 0.0004 at N = 112 / 100 / 75 on South Building
 [ ] User testing: two of three participants done (25 December 2026)
 [ ] Analysis and thesis text
 ```
