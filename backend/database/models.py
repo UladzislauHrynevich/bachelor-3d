@@ -96,6 +96,14 @@ class ProcessingJob(Base):
         nullable=False,
         default="Google_colab"
     )
+    # SK: spôsob zahusťovania pri tréningu, vyberá ho používateľ: default alebo mcmc
+    # EN: densification method of the training, chosen by the user: default or mcmc
+    densify: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="default",
+        server_default="default"
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

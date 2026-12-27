@@ -102,6 +102,23 @@ def test_mcmc_does_not_get_the_default_strategy_options(tmp_path, monkeypatch):
     assert "STRATEGY" not in calls[0][1]
 
 
+@pytest.mark.parametrize("worker,expected", [
+    ({}, {"cap_max": 1500000}),
+    ({"STRATEGY": '{"grow_grad2d": 0.0002}'}, {"cap_max": 1500000}),
+    ({"DENSIFY": "mcmc", "STRATEGY": '{"cap_max": 500000}'}, {"cap_max": 500000}),
+])
+def test_job_can_choose_mcmc(tmp_path, monkeypatch, worker, expected):
+    calls = []
+    monkeypatch.setattr(pipeline, "run_command", fake_run_command(calls))
+    for name, value in worker.items():
+        monkeypatch.setenv(name, value)
+    (tmp_path / "input").mkdir()
+    Image.new("RGB", (1000, 800)).save(tmp_path / "input" / "a.jpg")
+    pipeline.run_pipeline(tmp_path / "input", tmp_path / "job", densify="mcmc")
+    env = calls[1][1]
+    assert (env["DENSIFY"], json.loads(env["STRATEGY"])) == ("mcmc", expected)
+
+
 def test_pipeline_fails_when_training_produced_no_scene(tmp_path, monkeypatch):
     calls = []
     real = fake_run_command(calls)

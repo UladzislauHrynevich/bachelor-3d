@@ -1,7 +1,7 @@
 # Integration: backend → scene → viewer / rendering server
 
 ```
-POST /projects/{id}/process        create a job
+POST /projects/{id}/process        create a job; ?densify=mcmc trains with MCMC instead of the standard method
 worker / Kaggle → POST /processing-jobs/{job_id}/result   result.zip (with …/point_cloud.ply inside)
 POST /processing-jobs/{job_id}/complete
 GET  /processing-jobs/{job_id}/scene.ply                  3DGS scene from result.zip
@@ -115,11 +115,13 @@ BACKEND_URL=<address> WORKER_TOKEN=<string> WORKER_PIPELINE=3dgs python -m backe
 | `WORKER_PIPELINE` | worker | `test` (default): only `metadata.json`; `3dgs`: `backend/worker/pipeline.py`: `gpu/colmap_reference.py` → the largest model → `gpu/train_3dgs.py` |
 | `TRAIN_STEPS`, `TRAIN_DOWNSCALE` | worker | 30000 and `auto` (long side about 1000 px: 1080p → 2, 4K → 4) |
 | `STRATEGY` | worker | default `{"grow_grad2d": 0.0004}`, the best setting tested so far (series G and X) |
-| `DENSIFY`, `OPACITY_REG`, `SCALE_REG` | worker | densification method `default` / `mcmc` and regularizers, described in `gpu/train_3dgs.py`; not yet tested on a GPU |
+| `DENSIFY`, `OPACITY_REG`, `SCALE_REG` | worker | densification method `default` / `mcmc` and regularizers, described in `gpu/train_3dgs.py`. MCMC is better chosen per job, see below |
 | `FEATURES` | worker | `sift` (default) or `aliked` for low-texture scenes; `aliked` needs the `colmap` 4.2.1 program from conda-forge, because the PyPI packages are built without ONNX (see `gpu/colmap_reference.py`); checked on a CPU only |
 | `COLMAP_BIN` | worker | path to that program, `colmap` by default; used only with `FEATURES=aliked` |
 | `MATCH_TRIALS` | worker | empty: 10000 RANSAC trials for the check of an image pair, as in COLMAP and in all series; `1000` made the check 4.4 times faster on South Building with the same 128 cameras (`docs/experiments.md`), not tested on the room |
 | `LEVEL_SCENE` | worker | `1`: the finished scene is rotated upright, the rotation is stored in `scene_transform.json` |
+
+The training method is chosen when a job is started, on the upload page or with `?densify=mcmc`. The standard method is the default. MCMC keeps at most 1.5 million gaussians. In the room its PSNR was 0.8 to 2.6 dB higher than with the threshold 0.0004 at 228 to 50 images (series U, two seeds); on South Building PSNR did not change significantly and LPIPS was better (series S). Two scenes do not show that it helps everywhere, so it is an option. The worker needs the code of this version or newer: an older one ignores the choice and trains with the standard method, and the report shows the method that was really used.
 
 The ready notebook for Colab is `gpu/colab_worker.ipynb`. The worker sends the archive in parts of 50 MB (`POST /processing-jobs/{id}/result/parts`): after an interruption only one part is repeated.
 

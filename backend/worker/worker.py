@@ -145,7 +145,11 @@ def process_next_job():
 
         if PIPELINE == "3dgs":
             from backend.worker.pipeline import run_pipeline
-            result_archive = run_pipeline(input_directory, job_directory)
+            # SK: predvolený spôsob sa neposiela, aby fungovali aj staršie kópie notebooku, ktoré run_pipeline obaľujú
+            # EN: the default method is not passed, so that older notebook copies that wrap run_pipeline still work
+            densify = job.get("densify", "default")
+            options = {} if densify == "default" else {"densify": densify}
+            result_archive = run_pipeline(input_directory, job_directory, **options)
         elif PIPELINE == "test":
             result_archive = create_test_result(input_directory, job_directory)
         else:
