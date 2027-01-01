@@ -291,6 +291,7 @@ id
 project_id
 status        (pending / processing / completed / failed)
 provider      (default "Google_colab")
+densify       (training method: default / mcmc)
 created_at
 started_at
 finished_at
@@ -562,8 +563,8 @@ view for A–G is in `docs/data/psnr_per_view.csv`.
 
 Second scene: own video of a room, 300 frames. Every 8th registered frame
 is a test view. All runs: Kaggle T4 x2, 30 000 steps, downscale 2, opacity
-reset on. The series ran in Kaggle notebooks; the scripts below are
-rewritten from them, tested without a GPU, and not yet run on one.
+reset on. Series V to Y ran in Kaggle notebooks, from which the scripts
+below were rewritten. Series T, U and S ran on a GPU with `gpu/run_room.py`.
 
 | Script | Purpose |
 |--------|---------|
@@ -613,8 +614,10 @@ Rules for methodological correctness:
 - neighbouring video frames of test views are excluded from training
   (planned, relevant for video input),
 - the main series uses camera poses from the full COLMAP reconstruction,
-  so only the effect of 3DGS training is measured; a separate series
-  running COLMAP on each subset to show the real user scenario is planned,
+  so only the effect of 3DGS training is measured; COLMAP on each subset
+  was checked separately on South Building (CPU, without training): 50
+  uniform images gave correct poses, of 57 images with gaps 12 were placed
+  wrongly although all were registered,
 - resolution, preprocessing, seeds, software versions and GPU model are
   recorded for every run,
 - training time is compared only between runs on the same GPU type,

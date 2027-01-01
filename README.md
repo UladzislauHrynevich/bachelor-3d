@@ -23,7 +23,7 @@ Skript pripraví `.venv`, databázu, súbor `.env` aj viewer a zariadi, aby sa s
 
 Bez inštalácie, iba teraz a v tomto termináli: `python scripts/start.py`. Swagger: http://localhost:8000/docs.
 
-**GPU:** na stránke je odkaz na notebook v Colabe. Zvoľ Runtime → Run all, klikni na odkaz, ktorý notebook vypíše, a stlač Connect.
+**GPU:** na stránke je odkaz na notebook v Colabe. Zvoľ Runtime → Run all, klikni na odkaz, ktorý notebook vypíše, a stlač Connect. Metódu trénovania (Standard alebo MCMC) vyberieš na stránke pri spustení úlohy, rozdiel opisuje [`docs/integration.md`](docs/integration.md).
 
 <details>
 <summary>Ručná inštalácia</summary>
@@ -38,6 +38,8 @@ alembic upgrade head
 (cd viewer && npm ci && npm run build)
 uvicorn backend.main:app --reload
 ```
+
+Po každom `git pull` zopakuj `pip install -r requirements.txt`, `alembic upgrade head` a zostavenie viewera. `scripts/start.py` to robí sám.
 
 </details>
 

@@ -144,7 +144,7 @@ def run_training(sparse: Path, input_directory: Path, job_directory: Path, densi
         env["DENSIFY"] = "mcmc"
         env.setdefault("STRATEGY", MCMC_STRATEGY)
     # grow_grad2d pozná len predvolená stratégia / only the default strategy knows grow_grad2d
-    elif env.get("DENSIFY", "default") == "default":
+    elif (env.get("DENSIFY") or "default") == "default":
         env.setdefault("STRATEGY", STRATEGY)
     run_command([sys.executable, str(TRAIN_SCRIPT), str(sparse), str(input_directory), str(output),
                  steps, downscale, "1"],
