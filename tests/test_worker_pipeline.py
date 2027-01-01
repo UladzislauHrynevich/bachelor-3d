@@ -102,6 +102,15 @@ def test_mcmc_does_not_get_the_default_strategy_options(tmp_path, monkeypatch):
     assert "STRATEGY" not in calls[0][1]
 
 
+def test_empty_densify_on_the_worker_means_the_standard_method(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(pipeline, "run_command", fake_run_command(calls))
+    monkeypatch.setenv("DENSIFY", "")
+    monkeypatch.setenv("TRAIN_DOWNSCALE", "4")
+    pipeline.run_training(tmp_path / "sparse", tmp_path, tmp_path / "job")
+    assert json.loads(calls[0][1]["STRATEGY"]) == {"grow_grad2d": 0.0004}
+
+
 @pytest.mark.parametrize("worker,expected", [
     ({}, {"cap_max": 1500000}),
     ({"STRATEGY": '{"grow_grad2d": 0.0002}'}, {"cap_max": 1500000}),

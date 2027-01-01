@@ -114,8 +114,8 @@ BACKEND_URL=<address> WORKER_TOKEN=<string> WORKER_PIPELINE=3dgs python -m backe
 | `BACKEND_URL`, `WORKER_WORKSPACE` | worker | backend address, working folder |
 | `WORKER_PIPELINE` | worker | `test` (default): only `metadata.json`; `3dgs`: `backend/worker/pipeline.py`: `gpu/colmap_reference.py` → the largest model → `gpu/train_3dgs.py` |
 | `TRAIN_STEPS`, `TRAIN_DOWNSCALE` | worker | 30000 and `auto` (long side about 1000 px: 1080p → 2, 4K → 4) |
-| `STRATEGY` | worker | default `{"grow_grad2d": 0.0004}`, the best setting tested so far (series G and X) |
-| `DENSIFY`, `OPACITY_REG`, `SCALE_REG` | worker | densification method `default` / `mcmc` and regularizers, described in `gpu/train_3dgs.py`. MCMC is better chosen per job, see below |
+| `STRATEGY` | worker | default `{"grow_grad2d": 0.0004}` for the standard method (series G and X), `{"cap_max": 1500000}` for MCMC |
+| `DENSIFY`, `OPACITY_REG`, `SCALE_REG` | worker | densification method `default` / `mcmc` and regularizers, described in `gpu/train_3dgs.py`. MCMC is better chosen per job, see below: with `DENSIFY=mcmc` on the worker also the jobs started as Standard train with MCMC |
 | `FEATURES` | worker | `sift` (default) or `aliked` for low-texture scenes; `aliked` needs the `colmap` 4.2.1 program from conda-forge, because the PyPI packages are built without ONNX (see `gpu/colmap_reference.py`); checked on a CPU only |
 | `COLMAP_BIN` | worker | path to that program, `colmap` by default; used only with `FEATURES=aliked` |
 | `MATCH_TRIALS` | worker | empty: 10000 RANSAC trials for the check of an image pair, as in COLMAP and in all series; `1000` made the check 4.4 times faster on South Building with the same 128 cameras (`docs/experiments.md`), not tested on the room |
@@ -127,6 +127,6 @@ The ready notebook for Colab is `gpu/colab_worker.ipynb`. The worker sends the a
 
 `result.zip` for `3dgs`: `point_cloud.ply`, `metrics.json`, `renders/*.png`, `colmap_run.json`, `scene_transform.json`, `logs/colmap.log`, `logs/train.log`, `logs/level.log`.
 
-Verified: the whole path with `WORKER_PIPELINE=test` and a token (backend on SQLite, worker over HTTP: 401 without a token, claim → input.zip → result → completed). The `3dgs` pipeline is checked by tests with both GPU steps replaced (`tests/test_worker_pipeline.py`); **it has not run on a real GPU yet.**
+Verified: the whole path with `WORKER_PIPELINE=test` and a token (backend on SQLite, worker over HTTP: 401 without a token, claim → input.zip → result → completed). The `3dgs` pipeline is checked by tests with both GPU steps replaced (`tests/test_worker_pipeline.py`); **a whole job has not run on a real GPU yet.** On 22.12 the functions of `pipeline.py` ran on a Colab T4 without the backend (268 video frames, COLMAP and 30 000 training steps). With MCMC the pipeline has run only with the training replaced; the training script itself ran with the same MCMC setting on Kaggle (series T, U and S).
 
 The connection was checked on 24.12 on one machine without Cloudflare: real chisel, backend and worker, a 120 MB archive, the connection cut before sending and restored after 12 s, the file arrived unchanged. On the same day the connection also ran through a real Cloudflare tunnel from a Colab CPU runtime, with a fake renderer. **Not verified:** a whole `3dgs` job through it.

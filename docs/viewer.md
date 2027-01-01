@@ -289,11 +289,11 @@ On 2026-12-25 two people on two computers used it over the internet on the real 
 
 Checked in headless Chromium on a synthetic room with fake rendering: three participants (client mode, server mode and a Pixel 7 emulation), the markers were on the chosen objects for everyone, also after horizon levelling; leaving and closing the page remove the participant. On one computer with an added delay of 100 ms per request, a camera change reached the second participant in 112–207 ms, median 151 ms (30 measurements, until the response was received, without the smoothing on the screen).
 
-**Fixed on 2026-12-25: marker beside the object.** In the viewing test in server mode the marker lay on the pot for the person who placed it and beside the pot for the other one. `/pick` returned the mean depth of all Gaussians on the ray (gsplat `ED`), which lies between fog, the object and the wall behind it. The owner does not see the error, because the point stays on their own ray. On a synthetic scene with fog, an object and a wall the mean depth gives the same symptom, the new depth lies on the object. The real room model was not available for the check.
+**Fixed on 2026-12-25: marker beside the object.** In the viewing test in server mode the marker lay on the pot for the person who placed it and beside the pot for the other one. `/pick` returned the mean depth of all Gaussians on the ray (gsplat `ED`), which lies between fog, the object and the wall behind it. The owner does not see the error, because the point stays on their own ray. On a synthetic scene with fog, an object and a wall the mean depth gives the same symptom, the new depth lies on the object. On 2026-12-27 it was checked on the real room model, on a Colab T4 with two clients in one browser: the marker lay on the object in both windows for 5 of 5 objects.
 
 Checked on 2026-12-25 in headless Chromium with a real `--session-only` server and two participants: the link, the return from server mode, the sensitivity (100 px: 20° at 1, 50 px: 20° at 2), avatars inside and outside the frame. A server-mode link with fake rendering and the columns of the CSV work as before.
 
-**Not verified:** the new `/pick` on the GPU server with the real room model, three or more people at once on real computers, Firefox and Safari, a real phone, the effect on the frame rate on an ordinary computer.
+**Not verified:** the new `/pick` with two people on two computers, three or more people at once on real computers, Firefox and Safari, shared viewing on a real phone, the effect on the frame rate on an ordinary computer.
 
 ### Viewer on other devices
 
@@ -301,6 +301,6 @@ Checked on 2026-12-25 in headless Chromium with a real `--session-only` server a
 
 On a narrow screen a menu button opens the panel. One finger rotates, two fingers move: spread them to go forward, drag them together to go sideways and up/down. The status (download progress, errors) is also shown over the scene, because the panel is closed.
 
-**Not verified:** a real phone. Checked only in headless Chromium with the sizes and touch input of a Pixel 7 (portrait and landscape) and an iPhone 14, on a synthetic scene and with fake rendering: look, move, menu, turning the phone, download progress, a missing scene, frame size. This says nothing about the memory, the speed or Safari of a real phone.
+Checked on one real phone on 2026-12-27 (Honor 600 Lite, Chrome, rendering on the phone, 1.54 million Gaussians): the gestures work, about 11 frames per second at 763×254, with a pause longer than 250 ms about once a second; the cause is not known. **Not verified:** server mode on a real phone, Safari. Before that, checked in headless Chromium with the sizes and touch input of a Pixel 7 (portrait and landscape) and an iPhone 14, on a synthetic scene and with fake rendering: look, move, menu, turning the phone, download progress, a missing scene, frame size. The emulation says nothing about the memory or the speed of a real phone.
 
 Connection with the backend (`?scene=`, `--job`): [integration.md](integration.md).
