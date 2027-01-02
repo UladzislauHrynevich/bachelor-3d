@@ -56,8 +56,8 @@ def find_blurred(sharp, fps):
 class Tracker:
     """SK: Prekrytie snímky start s každou ďalšou. EN: Overlap of the frame start with each later one."""
 
-    def __init__(self, frames, start):
-        self.frames, self.at = frames, start
+    def __init__(self, frames, start, geometric=False):
+        self.frames, self.at, self.geometric = frames, start, geometric
         found = cv2.goodFeaturesToTrack(frames[start], POINTS, 0.005, 10)
         self.points = np.empty((0, 1, 2), np.float32) if found is None else found
         self.origin, self.count = self.points.copy(), len(self.points)
@@ -73,25 +73,34 @@ class Tracker:
             keep = ((ok[:, 0] == 1) & (ok2[:, 0] == 1) & (np.linalg.norm(back - self.points, axis=2)[:, 0] < 1)
                     & (x >= 0) & (y >= 0) & (x < w) & (y < h))
             self.points, self.origin = new[keep], self.origin[keep]
+            if self.geometric and len(self.points) >= 15:
+                # SK: body, ktoré skĺzli na iné miesto, nesedia s pohybom kamery / EN: points that slid off do not fit the camera motion
+                _, good = cv2.findFundamentalMat(self.origin, self.points, cv2.FM_RANSAC, 2.0, 0.99, 500)
+                if good is not None:
+                    self.points, self.origin = self.points[good[:, 0] == 1], self.origin[good[:, 0] == 1]
         self.at = index
         shift = np.linalg.norm(self.points - self.origin, axis=2) if len(self.points) else np.array([np.nan])
         return len(self.points) / max(1, self.count), float(np.median(shift)) / np.hypot(*self.frames[index].shape)
 
 
-def select(frames, sharp, blurred, threshold):
+def select(frames, sharp, blurred, threshold, geometric=False, max_gap=None):
     """SK: Vybrané snímky a dôvod vynechania ostatných. EN: The chosen frames and why the others were left out."""
     usable = [int(i) for i in np.flatnonzero(~blurred)]
     chosen, reason = [], {}
     # SK: prvá snímka je najostrejšia z prvých desiatich / EN: the first frame is the sharpest of the first ten
     band_top = threshold + min(BAND, (1 - threshold) / 3)
+    # SK: max_gap: po toľkých snímkach sa berie ďalšia, ak sa obraz zmenil / EN: max_gap: after so many frames take the next one if the picture changed
     current = max(usable[:10], key=lambda i: sharp[i])
     while current is not None:
         chosen.append(current)
-        tracker, band, following = Tracker(frames, current), [], None
+        tracker, band, following = Tracker(frames, current, geometric), [], None
         for index in usable[usable.index(current) + 1:]:
             overlap, _ = tracker.step(index)
             if overlap < threshold:
                 # SK: ak pásmo preskočil jediný skok, berie sa táto snímka / EN: one jump over the band takes this frame
+                following = max(band or [index], key=lambda i: sharp[i])
+                break
+            if max_gap and index - current >= max_gap and overlap < 0.9:
                 following = max(band or [index], key=lambda i: sharp[i])
                 break
             if overlap <= band_top:
@@ -227,5 +236,85 @@ def main(video, out, prepared=None):
     print("PICKS|" + json.dumps({k: v for k, v in picks.items() if k.startswith("overlap")}), flush=True)
 
 
+VARIANTS = {"plain": {}, "geometric": {"geometric": True}, "geometric_2s": {"geometric": True, "max_gap": 60}}
+
+
+def turns(chosen, fps, poses):
+    """SK: Kroky kamery bez miest, kde COLMAP nemá pózu dlhšie než 1 s. EN: Camera steps without places lacking a pose for over 1 s."""
+    times = np.array(chosen) / fps
+    holes = [(a, b) for a, b in zip(poses.time, poses.time[1:]) if b - a > 1]
+    rows = []
+    for i, (a, b) in enumerate(zip(times, times[1:])):
+        if a < poses.time[0] or b > poses.time[-1] or any(a < y and b > x for x, y in holes):
+            continue
+        shift, turn = poses.steps([a, b])
+        rows.append((chosen[i], chosen[i + 1], round(float(turn[0]), 1), round(float(shift[0]), 2)))
+    return rows
+
+
+def detail_job(job):
+    frames, sharp, blurred, fps, poses = STATE
+    kind, value = job
+    chosen = uniform(len(frames), value) if kind == "uniform" else select(frames, sharp, blurred, value, **VARIANTS[kind])[0]
+    rows = turns(chosen, fps, poses)
+    turn, shift = (np.array([x[k] for x in rows]) for k in (2, 3))
+    return chosen, {"name": f"{kind}_{value}", "count": len(chosen), "pairs": len(rows), "gap_s_max": round(max(np.diff(chosen)) / fps, 2),
+                    **{f"turn_{n}": round(float(np.quantile(turn, q)), 1) for n, q in (("median", .5), ("p95", .95), ("max", 1))},
+                    **{f"shift_{n}": round(float(np.quantile(shift, q)), 3) for n, q in (("median", .5), ("p95", .95), ("max", 1))},
+                    "turns_over_20": int((turn > 20).sum()), "largest": sorted(rows, key=lambda x: -x[2])[:5]}
+
+
+def pair_job(pair):
+    """SK: Obe miery prekrytia pre jednu dvojicu póz. EN: Both overlap measures for one pair of poses."""
+    frames, _, blurred, fps, poses = STATE
+    a, lag = pair
+    i, j = (min(len(frames) - 1, round(poses.time[k] * fps)) for k in (a, a + lag))
+    out = []
+    for geometric in (False, True):
+        tracker = Tracker(frames, i, geometric)
+        for index in range(i + 1, j + 1):
+            if index == j or not blurred[index]:
+                value = tracker.step(index)[0]
+        out.append(value)
+    return (*out, len(poses.seen[a] & poses.seen[a + lag]) / max(1, len(poses.seen[a])))
+
+
+def detail(video, out, prepared):
+    """SK: Prečo vznikajú dlhé kroky a či pomôžu dve opravy. EN: Why long steps appear and whether two fixes help."""
+    global STATE
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    frames, sharp, fps = load(video)
+    blurred, poses = find_blurred(sharp, fps), Poses(prepared)
+    STATE = frames, sharp, blurred, fps, poses
+    jobs = [(v, t) for v in VARIANTS for t in (0.7, 0.6, 0.5)]
+    with multiprocessing.get_context("fork").Pool(4) as pool:
+        found = pool.map(detail_job, jobs, chunksize=1)
+        counts = sorted({len(c) for c, _ in found} | {round(len(frames) / fps), 200})
+        found += pool.map(detail_job, [("uniform", n) for n in counts], chunksize=1)
+        checks = np.array(pool.map(pair_job, [(a, lag) for lag in (1, 2, 4) for a in range(0, len(poses.time) - lag, 8)], chunksize=1))
+    for _, row in found:
+        print("DETAIL|" + json.dumps(row), flush=True)
+    rank = lambda v: np.argsort(np.argsort(v))
+    print("AGREE|" + json.dumps({n: round(float(np.corrcoef(rank(checks[:, k]), rank(checks[:, 2]))[0, 1]), 3)
+                                 for k, n in enumerate(("plain", "geometric"))} | {"pairs": len(checks)}), flush=True)
+    print("CHOSEN|" + json.dumps({r["name"]: [int(i) for i in c] for c, r in found if not r["name"].startswith("uniform")}), flush=True)
+    worst = next(r for _, r in found if r["name"] == "plain_0.6")["largest"][:4]
+    sheets = []
+    for a, b, turn, _ in worst:
+        shown = [cv2.cvtColor(frames[k], cv2.COLOR_GRAY2BGR) for k in (a, b)]
+        for geometric, colour in ((False, (0, 0, 255)), (True, (0, 255, 0))):
+            tracker = Tracker(frames, a, geometric)
+            for index in range(a + 1, b + 1):
+                if index == b or not blurred[index]:
+                    overlap = tracker.step(index)[0]
+            for image, points in zip(shown, (tracker.origin, tracker.points)):
+                for x, y in points[:, 0]:
+                    cv2.circle(image, (int(x), int(y)), 3, colour, -1)
+            print("WORST|" + json.dumps([a, b, turn, "geometric" if geometric else "plain", round(overlap, 3)]), flush=True)
+        sheets.append(np.hstack(shown))
+    cv2.imwrite(str(out / "najdlhsie.jpg"), np.hstack(sheets))
+
+
 if __name__ == "__main__":
-    main(*sys.argv[1:4])
+    detail(*sys.argv[2:5]) if sys.argv[1] == "detail" else main(*sys.argv[1:4])
