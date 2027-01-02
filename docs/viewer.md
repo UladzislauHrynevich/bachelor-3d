@@ -66,6 +66,7 @@ Build a browser tool that, without installation and without a CUDA GPU, can:
 | `src/download.ts`, `src/download.test.ts` | Downloading a scene with progress; self-check |
 | `src/touch.ts`, `src/link.ts`, `src/touch.test.ts` | Touch control and double tap, parameters of the page address; self-check |
 | `src/tilt.ts`, `src/tilt.test.ts` | Horizon levelling; self-check |
+| `src/flight.ts`, `src/flight.test.ts` | Flight to a chosen place: pose by time; self-check |
 
 `ply.ts` is kept separate from rendering on purpose: it can be tested in Node
 and reused (for example in a CLI tool).
@@ -174,6 +175,7 @@ Pose = position (x, y, z) in world coordinates + yaw and pitch in degrees (rotat
 | speed field | base speed as a number, in scene units per second |
 | mouse with the button held | yaw / pitch, 0.2° per pixel × "mouse sensitivity" (0.1 to 5, 1 by default, remembered in the browser; keep 1 when people are compared) |
 | fields x, y, z, yaw, pitch | exact pose as numbers |
+| double click / double tap | flight to that place of the scene |
 
 If nothing is set, the base speed is half of the scene radius per second, and 1 in server mode without a local scene. Distant Gaussians inflate the radius and the speed becomes too high. For comparisons it must therefore be set explicitly: in the field or with the link parameter `?speed=2`. Loading a scene does not change a speed set this way.
 
@@ -209,6 +211,16 @@ The orbit button (`#orbit`) starts a recording and moves the camera along one ci
 ### Filming route (24.12.2026)
 
 The route button (`#route`) moves the camera where the phone went (first circle, 43.6 s, filming speed) and records the same measurements. The shift field moves the camera sideways from the route, that is to novel views. The route is in `public/routes/room.json` and fits only the files `level_expX_*` and `level_expY_*`, which share the same coordinates. The HUD shows the distance to the nearest filming camera (the viewing direction is not considered); the summary contains the mean FPS, the worst 1 %, the resolution and the GPU.
+
+### Flight to a chosen place (2.1.2027)
+
+A double click or a double tap on the scene finds the surface under the cursor (the same way as for the markers, see "Shared viewing") and the camera flies to it in 1.5 s. It ends in 30 % of the original distance with the chosen point in the middle of the picture; another double click goes closer. The share is relative because the scale of a COLMAP scene is arbitrary. The camera moves along the ray to the point, so no other surface found by the ray lies in the way. A press of the mouse, a touch, a movement key or a typed pose stops the flight. If there is nothing under the cursor, the camera stays and the status says so. During the orbit and the filming route the double click does nothing, so that the measured path stays the same.
+
+During shared viewing a double click still places a marker; Shift + double click flies. On a phone there is no flight during shared viewing.
+
+It works in both modes. In server mode the start waits for the answer of `GET /pick`; if the user moves the camera or clicks elsewhere in the meantime, the answer is not used. The server did not have to change.
+
+Checked on 2027-01-02 in headless Chromium without a GPU, on a synthetic scene (35,000 Gaussians, three cubes in front of a wall), in client mode and in server mode with the real request handler and the real `surface_depth`, but fake rendering: the chosen cube ended in the middle of the picture (within 1 px) at 30–32 % of the distance; also stopping, a click beside the scene, touch input of a Pixel 7, a levelled scene (client) and shared viewing (server). **Not verified:** a real trained scene, a real GPU server through the tunnel, a real phone.
 
 ### Horizon levelling (23.12.2026)
 
@@ -278,7 +290,7 @@ Several people open one link, see each other's cameras in the scene and point at
 - With a `--session-only` server the link opens client mode and asks for the scene file. If someone switches to server mode, the viewer finds out from `/health` that there are no frames and goes back to client mode.
 - The bare server address opens a short page that says which link to use. The token is not on it.
 - Each person is a circle with an emoji or the first letter of the name; the wire camera shows where they look. Someone outside the frame is shown at its edge with an arrow. The emoji is the first character of the name, chosen under "Together"; the server only sees a name.
-- A double click or double tap places a marker on the surface, one per person. If the marker is outside the frame, an arrow at the edge shows where to turn.
+- A double click or double tap places a marker on the surface, one per person (Shift + double click flies to the place instead). If the marker is outside the frame, an arrow at the edge shows where to turn.
 - Exchange: `POST /session` about 10 times per second, up to 3 requests at once, the response contains the state of the others (`gpu/session.py`). Up to 8 people. Whoever does not respond for 10 s disappears together with the marker. Everything is only in memory.
 - Point under the cursor: in client mode a ray against the Gaussians (opacity from 0.5), in server mode `GET /pick`: the depth at which the ray has lost half of its light (`surface_depth`, on the CPU, about 75 ms for 700,000 synthetic Gaussians).
 - In server mode the cameras and markers are drawn for the pose of the displayed frame, not for the current one, so they do not drift from the image during movement.
