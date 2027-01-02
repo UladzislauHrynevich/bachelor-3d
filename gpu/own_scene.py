@@ -1,16 +1,16 @@
-"""SK: Séria N: vlastná scéna s testom z druhého videa.
+"""SK: Séria N: vlastná scéna s testom zo samostatných videí.
 
-    python own_scene.py prepare <priečinok s 2 videami> <výstup>              CPU: kontrola videí, snímky, COLMAP, splits
+    python own_scene.py prepare <priečinok s videami>   <výstup>              CPU: kontrola videí, snímky, COLMAP, splits
     python own_scene.py train <výstup prepare> <priečinok gpu> <seed>         Kaggle "GPU T4 x2": 8 behov
 
-Trénuje sa zo snímok hlavného videa (jedna za sekundu, najviac 300). Hlavný test je 30 snímok druhého videa (t_*.jpg),
-ktoré išlo inou cestou; druhý test je každá 8. snímka hlavného videa (m_*.jpg). Obe skupiny sú mimo trénovania.
+Trénuje sa zo snímok hlavného (najdlhšieho) videa: jedna za sekundu, najmenej 200 a najviac 300, ako odporúča systém.
+Hlavný test je spolu 30 snímok ostatných videí (t_*.jpg), ktoré išli inou cestou; druhý test je každá 8. snímka hlavného videa (m_*.jpg). Obe skupiny sú mimo trénovania.
 
-EN: Series N: an own scene with a test from a second video.
+EN: Series N: an own scene with a test from separate videos.
 
 prepare runs on a CPU: it checks the videos, takes the frames and runs COLMAP. train needs the Kaggle "GPU T4 x2": 8 runs.
-The training frames come from the main video (one per second, at most 300). The main test is 30 frames of the second video
-(t_*.jpg), filmed along another path; the second test is every 8th frame of the main video (m_*.jpg). Neither is trained on.
+The training frames come from the main (longest) video: one per second, at least 200 and at most 300, as the system
+recommends. The main test is 30 frames in total from the other videos (t_*.jpg), filmed along another path; the second test is every 8th frame of the main video (m_*.jpg). Neither is trained on.
 """
 import json
 import shutil
@@ -22,7 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
-MAX_FRAMES, TEST_FRAMES = 300, 30
+MIN_FRAMES, MAX_FRAMES, TEST_FRAMES = 200, 300, 30
 GROW = '{"grow_grad2d": 0.0004}'
 MCMC = '{"cap_max": 1500000}'
 
@@ -37,7 +37,7 @@ def probe(video):
     return {k: stream.get(k) for k in keys} | {"rotation": rotation, "bytes": int(data["format"]["size"])}
 
 
-def extract(video, target, prefix, count=None):
+def extract(video, target, prefix, count=None, first=0):
     """SK: Snímky v rovnakých odstupoch; ku každej ostrosť (rozptyl Laplaciánu pri 480 px) a jas.
 
     EN: Evenly spaced frames, each with its sharpness (variance of the Laplacian at 480 px) and brightness."""
@@ -46,8 +46,8 @@ def extract(video, target, prefix, count=None):
     fps, total = capture.get(cv2.CAP_PROP_FPS), 0
     while capture.grab():
         total += 1
-    count = count or min(MAX_FRAMES, round(total / fps))
-    wanted = {int((i + 0.5) * total / count): i for i in range(count)}
+    count = min(total, count or min(MAX_FRAMES, max(MIN_FRAMES, round(total / fps))))
+    wanted = {int((i + 0.5) * total / count): first + i for i in range(count)}
     capture, rows = cv2.VideoCapture(str(video)), []
     for index in range(total):
         if not capture.grab():
@@ -58,7 +58,7 @@ def extract(video, target, prefix, count=None):
             cv2.imwrite(str(target / name), image, [cv2.IMWRITE_JPEG_QUALITY, 95])
             gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
             small = cv2.resize(gray, None, fx=480 / max(gray.shape), fy=480 / max(gray.shape), interpolation=cv2.INTER_AREA)
-            rows.append({"name": name, "time_s": round(index / fps, 2), "size": [image.shape[1], image.shape[0]],
+            rows.append({"name": name, "video": Path(video).name, "time_s": round(index / fps, 2), "size": [image.shape[1], image.shape[0]],
                          "sharpness": round(float(cv2.Laplacian(small, cv2.CV_64F).var()), 1),
                          "brightness": round(float(gray.mean()), 1)})
     assert len(rows) == count, f"{video}: {len(rows)} of {count} frames"
@@ -89,14 +89,36 @@ def make_splits(registered):
             "train": {"all": train} | {str(n): even(train, n) for n in (150, 100, 50) if n < len(train)}}
 
 
-def prepare(main_video, test_video, out):
+def test_counts(durations, total=TEST_FRAMES):
+    """SK: Počet testovacích snímok na video podľa dĺžky, spolu total. EN: Test frames per video by length, total in all."""
+    edges = np.round(np.cumsum([0, *durations]) / sum(durations) * total).astype(int)
+    return [int(n) for n in np.diff(edges)]
+
+
+def support(model):
+    """SK: Podiel bodov testovacej snímky, ktoré vidia aspoň dve snímky hlavného videa; nízky = miesto tam chýba.
+
+    EN: Share of the points of a test frame seen by at least two frames of the main video; low = that place is missing."""
+    main = {i for i, image in model.images.items() if image.name[0] == "m"}
+    seen = {i: len({e.image_id for e in p.track.elements} & main) >= 2 for i, p in model.points3D.items()}
+    out = {}
+    for image in model.images.values():
+        if image.name[0] == "t":
+            points = [seen[p.point3D_id] for p in image.points2D if p.has_point3D()]
+            out[image.name] = [len(points), round(sum(points) / max(1, len(points)), 3)]
+    return dict(sorted(out.items()))
+
+
+def prepare(main_video, *test_videos, out):
     import pycolmap
     out = Path(out)
     images = out / "images"
     images.mkdir(parents=True)
-    report = {"videos": {"main": probe(main_video), "test": probe(test_video)}}
+    report = {"videos": {"main": probe(main_video)} | {f"test{i}": probe(v) for i, v in enumerate(test_videos, 1)}}
     print(json.dumps(report["videos"]), flush=True)
-    rows = {"main": extract(main_video, images, "m"), "test": extract(test_video, images, "t", TEST_FRAMES)}
+    rows = {"main": extract(main_video, images, "m"), "test": []}
+    for video, count in zip(test_videos, test_counts([float(probe(v)["duration"]) for v in test_videos])):
+        rows["test"] += extract(video, images, "t", count, len(rows["test"]))
     report["frames"] = rows
     for key, part in rows.items():
         sharp, light = (np.array([r[k] for r in part]) for k in ("sharpness", "brightness"))
@@ -125,10 +147,12 @@ def prepare(main_video, test_video, out):
                         "missing": sorted({r["name"] for v in rows.values() for r in v} - registered),
                         "points3D": best["points3D"], "error_px": best["mean_reprojection_error_px"],
                         "train": {k: len(v) for k, v in splits["train"].items()}, "test_along": len(splits["test_along"])}
+    report["test_support"] = support(model)  # [body / points, podiel / share]
     # SK: podmienky z plánu, zapísané pred natáčaním / EN: conditions of the plan, written before the filming
     report["conditions_met"] = counts["main"] >= 0.9 * len(rows["main"]) and counts["test"] >= 20
     (out / "priprava.json").write_text(json.dumps(report, indent=1))
-    print("PREPARE|" + json.dumps({"colmap": report["colmap"], "conditions_met": report["conditions_met"]}), flush=True)
+    print("PREPARE|" + json.dumps({"colmap": report["colmap"], "conditions_met": report["conditions_met"],
+                                  "test_support": report["test_support"]}), flush=True)
 
 
 def train(data, gpu_dir, seed, out="/kaggle/working", steps=30000):
@@ -191,14 +215,12 @@ def train(data, gpu_dir, seed, out="/kaggle/working", steps=30000):
 
 if __name__ == "__main__":
     if sys.argv[1] == "prepare":
-        # SK: priečinok s dvoma videami: dlhšie je hlavné / EN: a folder with the two videos: the longer one is the main one
-        if len(sys.argv) == 4:
-            found = [p for p in Path(sys.argv[2]).rglob("*") if p.suffix.lower() in {".mp4", ".mov", ".mkv", ".webm"}]
-            assert len(found) == 2, found
-            test_file, main_file = sorted(found, key=lambda p: float(probe(p)["duration"]))
-            print("MAIN", main_file.name, "TEST", test_file.name, flush=True)
-            prepare(main_file, test_file, sys.argv[3])
-        else:
-            prepare(*sys.argv[2:5])
+        # SK: priečinok s videami: najdlhšie je hlavné / EN: a folder with the videos: the longest one is the main one
+        found = [p for p in Path(sys.argv[2]).rglob("*") if p.suffix.lower() in {".mp4", ".mov", ".mkv", ".webm"}]
+        assert len(found) >= 2, found
+        main_file = max(found, key=lambda p: float(probe(p)["duration"]))
+        tests = sorted(p for p in found if p != main_file)
+        print("MAIN", main_file.name, "TEST", *[p.name for p in tests], flush=True)
+        prepare(main_file, *tests, out=sys.argv[3])
     else:
         sys.exit(train(sys.argv[2], sys.argv[3], int(sys.argv[4])))
