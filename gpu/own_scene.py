@@ -1,6 +1,7 @@
 """SK: Séria N: vlastná scéna s testom zo samostatných videí.
 
     python own_scene.py prepare <priečinok s videami>   <výstup>              CPU: kontrola videí, snímky, COLMAP, splits
+    python own_scene.py tilt <výstup prepare>                                 CPU: naklonené časti modelu, dráha kamier
     python own_scene.py train <výstup prepare> <priečinok gpu> <seed>         Kaggle "GPU T4 x2": 8 behov
 
 Trénuje sa zo snímok hlavného (najdlhšieho) videa: jedna za sekundu, najmenej 200 a najviac 300, ako odporúča systém.
@@ -155,6 +156,60 @@ def prepare(main_video, *test_videos, out):
                                   "test_support": report["test_support"]}), flush=True)
 
 
+def tilt(out, segments=8):
+    """SK: Miestna zvislica v častiach videa oproti celej scéne; veľký rozdiel = časť modelu je naklonená.
+
+    EN: Local vertical in parts of the video against the whole scene; a large difference = a part of the model is tilted."""
+    import pycolmap
+    from room_level import cam_matrix, find_up, point_normals, unit
+    from room_poses import angle
+    out = Path(out)
+    model = pycolmap.Reconstruction(str(out / "sparse"))
+    ids = list(model.points3D)
+    index, xyz = {k: i for i, k in enumerate(ids)}, np.array([model.points3D[k].xyz for k in ids])
+    normals, weights = point_normals(xyz, np.array([model.points3D[k].track.length() for k in ids]))
+    images = {im.name: im for im in model.images.values()}
+    main = sorted(n for n in images if n[0] == "m")
+    poses = {n: cam_matrix(im) for n, im in images.items()}
+    up, score = find_up(normals, weights, unit(np.median([-p[1, :3] for p in poses.values()], 0)), 30)
+    parts, local = [list(p) for p in np.array_split(main, segments)], {}
+    for part in parts:
+        seen = {}
+        for name in part:
+            for p in images[name].points2D:
+                if p.has_point3D():
+                    seen[p.point3D_id] = seen.get(p.point3D_id, 0) + 1
+        chosen = np.array([index[i] for i, n in seen.items() if n >= 3], int)
+        label = f"{part[0][2:6]}-{part[-1][2:6]}"
+        if len(chosen) < 300:
+            print("TILT", label, "few points", len(chosen), flush=True)
+            continue
+        ups = [find_up(normals[chosen], weights[chosen], up, 30, seed=z)[0] for z in range(3)]
+        local[label] = unit(np.mean(ups, 0))
+        print("TILT", label, "points", len(chosen), "vs scene", angle(local[label], up),
+              "spread", max(angle(local[label], u) for u in ups), flush=True)
+    keys = list(local)
+    pairs = {f"{a}/{b}": angle(local[a], local[b]) for i, a in enumerate(keys) for b in keys[i + 1:]}
+    worst = max(pairs, key=pairs.get)
+    print("TILT|" + json.dumps({"score": round(score, 3), "max_pair": [worst, pairs[worst]], "median_pair": float(np.median(list(pairs.values())))}))
+    # SK: dráha kamier zhora a zboku / EN: the camera path from above and from the side
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    side = unit(np.cross(up, [1, 0, 0] if abs(up[0]) < 0.9 else [0, 1, 0]))
+    axes = np.stack([side, np.cross(up, side), up])
+    near = xyz[np.linalg.norm(xyz - np.median(xyz, 0), axis=1) < np.quantile(np.linalg.norm(xyz - np.median(xyz, 0), axis=1), .95)] @ axes.T
+    figure, plots = plt.subplots(1, 2, figsize=(14, 7))
+    for plot, (i, j) in zip(plots, ((0, 1), (0, 2))):
+        plot.scatter(near[:, i], near[:, j], s=.3, c="0.6")
+        for group, color in (("m", "tab:blue"), ("t", "tab:red")):
+            centres = np.array([-p[:, :3].T @ p[:, 3] for n, p in sorted(poses.items()) if n[0] == group]) @ axes.T
+            plot.plot(centres[:, i], centres[:, j], ".-" if group == "m" else "x", color=color, label=group)
+        plot.set_aspect("equal")
+        plot.legend()
+    figure.savefig(Path.cwd() / "draha.png", dpi=90)
+
+
 def train(data, gpu_dir, seed, out="/kaggle/working", steps=30000):
     import os
     sys.path.insert(0, gpu_dir)
@@ -222,5 +277,7 @@ if __name__ == "__main__":
         tests = sorted(p for p in found if p != main_file)
         print("MAIN", main_file.name, "TEST", *[p.name for p in tests], flush=True)
         prepare(main_file, *tests, out=sys.argv[3])
+    elif sys.argv[1] == "tilt":
+        tilt(sys.argv[2])
     else:
         sys.exit(train(sys.argv[2], sys.argv[3], int(sys.argv[4])))
