@@ -99,13 +99,38 @@ def by_angle(angles, count):
     return np.array(sorted(chosen))
 
 
+def by_both(angles, seen, count, raters, tries=3000):
+    """SK: Zámeny zlepšujú naraz uhol aj podiel bodov videných dvoma snímkami, oba merané na raters a delené rovnomerným výberom.
+    EN: Swaps improve the angle and the share of points seen by two frames together, both measured on raters, relative to the even choice."""
+    views = seen[raters].astype(np.float32)
+    size = views.sum(1)
+
+    def cost(chosen):
+        twice = (seen[chosen].sum(0) >= 2).astype(np.float32)
+        return np.minimum(angles[np.ix_(raters, chosen)].min(1), 60).mean(), 1 - (views @ twice / size).mean()
+    base = cost(even(len(seen), count))
+    total = lambda c: sum(a / b for a, b in zip(cost(c), base))
+    rng, chosen = np.random.default_rng(0), even(len(seen), count).tolist()
+    best = total(chosen)
+    for _ in range(tries):
+        new = int(rng.integers(len(seen)))
+        if new in chosen:
+            continue
+        trial = list(chosen)
+        trial[int(rng.integers(count))] = new
+        value = total(trial)
+        if value < best:
+            chosen, best = trial, value
+    return np.array(sorted(chosen))
+
+
 def groups(total, count, seed, blocks=10):
     rng, edges, size = np.random.default_rng(seed), np.linspace(0, total, blocks + 1).round().astype(int), count // blocks
     return np.concatenate([np.arange(a, a + size) for a in (rng.integers(lo, max(lo + 1, hi - size + 1)) for lo, hi in zip(edges, edges[1:]))])
 
 
-def rate(chosen, angles, seen):
-    rest = np.setdiff1d(np.arange(len(seen)), chosen)
+def rate(chosen, angles, seen, raters=None):
+    rest = np.setdiff1d(np.arange(len(seen)) if raters is None else raters, chosen)
     nearest = angles[np.ix_(rest, chosen)].min(1)
     times = seen[chosen].sum(0)
     share = np.array([(times[seen[k]] >= 2).mean() for k in rest])
@@ -116,9 +141,15 @@ def compare(name, pool, centres, xyz, seen):
     angles, overlap = angle_matrix(centres, xyz, seen)
     total, sets = len(pool), {}
     print("SCENE|" + json.dumps([name, total, len(xyz)]), flush=True)
+    # SK: výber „both“ vidí pri hľadaní len párne snímky, nepárne ho hodnotia nezávisle
+    # EN: the "both" choice sees only the even-numbered frames while searching, the odd ones rate it independently
+    half, other = np.arange(0, total, 2), np.arange(1, total, 2)
     for count in COUNTS:
+        both_half = by_both(angles, seen, count, half)
+        for way, chosen in (("even", even(total, count)), ("angle", by_angle(angles, count)), ("both_half", both_half)):
+            print("HELD|" + json.dumps([name, count, way, *np.round(rate(chosen, angles, seen, other), 3).tolist()]), flush=True)
         ways = {"even": [even(total, count)], "overlap": [by_overlap(overlap, count)], "points": [by_points(seen, count)],
-                "angle": [by_angle(angles, count)],
+                "angle": [by_angle(angles, count)], "both": [by_both(angles, seen, count, np.arange(total))],
                 "random": [np.sort(np.random.default_rng(s).choice(total, count, False)) for s in range(20)],
                 "groups": [groups(total, count, s) for s in range(20)]}
         for way, lists in ways.items():
