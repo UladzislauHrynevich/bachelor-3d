@@ -204,6 +204,13 @@ def main(sparse_dir, images_dir, out_dir, steps=7000, downscale=4, do_undistort=
     t0 = time.perf_counter()
     items, xyz, rgb, tracks = load_scene(sparse_dir, images_dir, downscale)
     test_idx = set(range(0, len(items), 8))
+    # SK: TEST_FROM_SPLITS=1: testovacie pohľady určí SPLITS_FILE (napr. z druhého videa), nie pravidlo „každý 8.“
+    # EN: TEST_FROM_SPLITS=1: SPLITS_FILE names the test views (e.g. from a second video) instead of "every 8th"
+    if os.environ.get("TEST_FROM_SPLITS") == "1":
+        assert (os.environ.get("EVAL_SET") or "test") == "test", "TEST_FROM_SPLITS nemá validačné pohľady"
+        wanted = set(json.loads(Path(os.environ["SPLITS_FILE"]).read_text())["test"])
+        test_idx = {i for i, d in enumerate(items) if d["name"] in wanted}
+        assert len(test_idx) == len(wanted), "testovacie pohľady chýbajú v rekonštrukcii"
     train = [d for i, d in enumerate(items) if i not in test_idx]
     test = [d for i, d in enumerate(items) if i in test_idx]
     eval_set = os.environ.get("EVAL_SET") or "test"
