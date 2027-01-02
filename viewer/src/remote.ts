@@ -80,7 +80,7 @@ export type RemoteFrame = {
 const PAUSE_MS = 200; // tak dlho bez novej pózy = kamera stála / no new pose for this long = the camera stood still
 export const MAX_IN_FLIGHT = 10; // stačí na 30 FPS pri odozve 330 ms / enough for 30 FPS at a 330 ms round trip
 
-const samePose = (a: Pose, b: Pose) => a.x === b.x && a.y === b.y && a.z === b.z && a.yaw === b.yaw && a.pitch === b.pitch;
+export const samePose = (a: Pose, b: Pose) => a.x === b.x && a.y === b.y && a.z === b.z && a.yaw === b.yaw && a.pitch === b.pitch;
 
 /** SK: Drží naraz najviac `limit` požiadaviek a vždy žiada najnovšiu pózu (medziľahlé sa preskočia, nečakajú v rade).
  *  S jednou požiadavkou nemôže byť FPS vyššie než 1/RTT; pri viacerých sa čakanie na sieť prekrýva.

@@ -3,8 +3,9 @@ import { SparkRenderer, SplatMesh } from "@sparkjsdev/spark";
 import { parsePly, filterPly, bounds, coreBounds, type Ply, type Filter } from "./ply";
 import { Recorder, type Pose, type SummaryKey } from "./metrics";
 import { routePose, routeSeconds, shiftLeft, novelty, type Route } from "./route";
-import { RemoteView, MAX_IN_FLIGHT, frameSize, orbitPose, type Orbit, type RenderParams } from "./remote";
+import { RemoteView, MAX_IN_FLIGHT, frameSize, orbitPose, samePose, type Orbit, type RenderParams } from "./remote";
 import { rollScene } from "./tilt";
+import { flightPose, FLIGHT_SEC } from "./flight";
 import { twoFingers, DoubleTap, type Point } from "./touch";
 import { linkParams } from "./link";
 import { readBody } from "./download";
@@ -128,11 +129,16 @@ function showPose() {
 const pointers = new Map<number, Point>();
 const doubleTap = new DoubleTap();
 view.addEventListener("pointerdown", (e) => {
+  stopFlight();
   view.setPointerCapture(e.pointerId);
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pointers.size > 1) doubleTap.cancel(); else doubleTap.press({ x: e.clientX, y: e.clientY }, e.timeStamp);
 });
-view.addEventListener("pointerup", (e) => { if (doubleTap.release({ x: e.clientX, y: e.clientY }, e.timeStamp)) void placeMarker(e.clientX, e.clientY); });
+view.addEventListener("pointerup", (e) => {
+  if (!doubleTap.release({ x: e.clientX, y: e.clientY }, e.timeStamp)) return;
+  // v spoločnej prehliadke patrí dvojité kliknutie značke / in shared viewing the double click belongs to the marker
+  if (session.active && !e.shiftKey) void placeMarker(e.clientX, e.clientY); else void flyTo(e.clientX, e.clientY);
+});
 for (const type of ["pointerup", "pointercancel"] as const) view.addEventListener(type, (e) => pointers.delete(e.pointerId));
 view.addEventListener("pointermove", (e) => {
   const last = pointers.get(e.pointerId);
@@ -355,28 +361,77 @@ addEventListener("pagehide", () => session.leave());
 // tlačidlo Späť / back button
 addEventListener("pageshow", (e) => { if (e.persisted && params.get("session")) joinSession(); });
 
-/** SK: Umiestni moju značku na povrch pod daným miestom okna.
- *  EN: Puts my marker on the surface under the given place of the window. */
-async function placeMarker(clientX: number, clientY: number) {
-  if (!session.active) return;
+const NO_SURFACE = "There is no surface here.";
+
+/** SK: Bod povrchu pod daným miestom okna v súradniciach súboru (po otočení o 180°); null = nič tam nie je.
+ *  Mimo obrazu a kým nie je čo ukázať, vráti undefined.
+ *  EN: Surface point under the given place of the window in file coordinates (after the 180° flip); null = nothing there.
+ *  Outside the picture, and until there is something to show, it returns undefined. */
+async function pickSurface(clientX: number, clientY: number): Promise<Vec3 | null | undefined> {
   const box = view.getBoundingClientRect(), r = pictureRect();
   const u = (clientX - box.left - r.x) / r.w, v = (clientY - box.top - r.y) / r.h;
   if (u < 0 || u > 1 || v < 0 || v > 1) return;
-  let point: Vec3 | null = null;
-  markerNote = "There is no surface here.";
-  if (serverMode) {
-    if (!shown) return;
-    try { point = await remote.pick(shown.pose, { ...remoteParams(), w: shown.w, h: shown.h }, u, v); }
-    catch (e) { markerNote = `Marker not placed: ${(e as Error).message}`; }
-  } else if (mesh) {
-    const ray = new THREE.Raycaster();
-    ray.setFromCamera(new THREE.Vector2(2 * u - 1, 1 - 2 * v), camera);
-    mesh.minRaycastOpacity = 0.5; // preskočiť hmlu pred povrchom / skip fog in front of the surface
-    const hit = ray.intersectObject(mesh)[0];
-    if (hit) point = hit.point.applyQuaternion(tilt.clone().invert()).toArray();
-  } else markerNote = "Load a scene first.";
-  if (point) { marker = point; markerNote = ""; }
+  if (serverMode) return shown ? remote.pick(shown.pose, { ...remoteParams(), w: shown.w, h: shown.h }, u, v) : undefined;
+  if (!mesh) throw new Error("load a scene first");
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(new THREE.Vector2(2 * u - 1, 1 - 2 * v), camera);
+  mesh.minRaycastOpacity = 0.5; // preskočiť hmlu pred povrchom / skip fog in front of the surface
+  const hit = ray.intersectObject(mesh)[0];
+  return hit ? hit.point.applyQuaternion(tilt.clone().invert()).toArray() : null;
+}
+
+/** SK: Umiestni moju značku na povrch pod daným miestom okna.
+ *  EN: Puts my marker on the surface under the given place of the window. */
+async function placeMarker(clientX: number, clientY: number) {
+  try {
+    const point = await pickSurface(clientX, clientY);
+    if (point === undefined) return;
+    if (point) marker = point;
+    markerNote = point ? "" : NO_SURFACE;
+  } catch (e) { markerNote = `Marker not placed: ${(e as Error).message}`; }
   showSession();
+}
+
+// ---- SK: prelet k vybranému miestu (flight.ts) ----
+// ---- EN: flight to a chosen place (flight.ts) ----
+// SK: `last`: póza, ktorú prelet nastavil naposledy; iná póza znamená, že kameru medzitým posunulo niečo iné
+// EN: `last`: the pose set by the flight most recently; another pose means that something else has moved the camera
+let flight: { from: Pose; target: Vec3; start: number; last: Pose } | null = null;
+let flightNote = "", statusBefore = "";
+let flightRequest = 0; // odpoveď na staršie kliknutie neplatí / an answer to an older click is not used
+function stopFlight() { flight = null; flightRequest++; }
+
+/** SK: Plynule priblíži kameru k povrchu pod daným miestom okna.
+ *  EN: Smoothly brings the camera closer to the surface under the given place of the window. */
+async function flyTo(clientX: number, clientY: number) {
+  if (orbit || route) return; // meraná dráha sa nesmie zmeniť / the measured path must not change
+  const request = ++flightRequest, before = { ...pose };
+  let text = "";
+  try {
+    const point = await pickSurface(clientX, clientY);
+    // SK: kým server odpovedal, používateľ kliknul inam alebo pohol kamerou
+    // EN: while the server was answering, the user clicked elsewhere or moved the camera
+    if (point === undefined || request !== flightRequest || !samePose(before, pose)) return;
+    if (point) {
+      const target = new THREE.Vector3(...point).applyQuaternion(tilt).toArray() as Vec3;
+      flight = { from: before, target, start: performance.now(), last: before };
+    } else text = NO_SURFACE;
+  } catch (e) {
+    if (request !== flightRequest) return;
+    text = `The camera cannot fly there: ${(e as Error).message}`;
+  }
+  if (text && status.textContent !== flightNote) statusBefore = status.textContent ?? "";
+  // po úspechu vrátiť text, ktorý správa prekryla / after a success give back the text that the message replaced
+  if (text || (flightNote && status.textContent === flightNote)) status.textContent = text || statusBefore;
+  flightNote = text;
+}
+
+function stepFlight(now: number) {
+  if (!flight) return;
+  if (!samePose(flight.last, pose)) return stopFlight();
+  const t = (now - flight.start) / 1000;
+  Object.assign(pose, (flight.last = flightPose(flight.from, flight.target, t)));
+  if (t >= FLIGHT_SEC) flight = null;
 }
 
 /** SK: Časť okna, ktorú zakrýva obraz: snímka servera môže mať tesne po zmene veľkosti iný pomer strán.
@@ -519,7 +574,7 @@ let hudRtt = 0, hudNet: number | null = null, hudGpu: number | null = null;
 renderer.setAnimationLoop((now: number) => {
   const dt = lastFrame ? now - lastFrame : 0;
   lastFrame = now;
-  if (orbit) stepOrbit(now); else if (route) stepRoute(now); else move(dt / 1000);
+  if (orbit) stepOrbit(now); else if (route) stepRoute(now); else { move(dt / 1000); stepFlight(now); }
   applyPose();
   if (serverMode) {
     remote.tick(pose, remoteParams(), now, pendingInput);
